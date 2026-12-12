@@ -1,0 +1,183 @@
+// Calcolo statistiche e classifiche — Bomber League
+// I criteri sono PROVVISORI e configurabili da Admin → Impostazioni.
+
+export const DEFAULT_SETTINGS = {
+  currentSeason: String(new Date().getFullYear()),
+  defaultTime: '21:00',
+  defaultPlace: '',
+  fieldFee: '',
+  minPresence: 60, // sbarramento % presenze per marcatori, giocatori, portieri
+  booking: { openTime: '09:00', maxPerTeam: 9, closeHours: 0 },
+  paypal: { link: '', amount: '', time: '12:00' },
+  notify: {
+    apertura: { on: true, title: 'Prenotazioni aperte! ⚽', body: 'Si gioca {giorno} {data} alle {ora}. Prenota il tuo posto: ancora {posti} posti liberi.' },
+    chiusura: { on: true, title: 'Prenotazioni chiuse 🔒', body: 'Lista chiusa per {giorno} {data}: {prenotati} prenotati. Ci vediamo in campo alle {ora}!' },
+    formazioni: { on: true, title: 'Formazioni di {giorno} {data}', body: '⚪ BIANCHI: {bianchi}\n🔵 BLU: {blu}' },
+    paypal: { on: true, title: 'Quota campo 💶', body: 'Ciao {nome}, ricordati la quota di {quota} per {giorno} {data}. Paga qui: {link}' },
+    aggiornamento: { on: true, title: 'Aggiornamento partita', body: '{giorno} {data} ore {ora} · {risultato}' }
+  },
+  points: {
+    marcatori: { goal: 1 },
+    giocatori: { win: 3, draw: 1, loss: 0, goal: 0, mvp: 0 },
+    portieri: { win: 3, draw: 1, loss: 0, conceded: 0 },
+    mvp: { mvp: 1 }
+  }
+};
+
+// ---- orari partita (condivisi da app e invio notifiche) ----
+export function kickoffOf(m) { return new Date(`${m.date}T${m.time || '21:00'}:00`); }
+export function opensOf(m, openTime = '09:00') {
+  const k = kickoffOf(m), d = new Date(k);
+  let diff = (k.getDay() - 6 + 7) % 7; if (diff === 0) diff = 7; // sabato precedente
+  d.setDate(d.getDate() - diff);
+  const [h, mi] = String(openTime).split(':').map(Number);
+  d.setHours(h || 0, mi || 0, 0, 0);
+  return d;
+}
+export function closesOf(m, closeHours = 0) { return new Date(kickoffOf(m).getTime() - (+closeHours || 0) * 3600e3); }
+
+export const RANK_INFO = {
+  marcatori: { title: 'Marcatori', unit: 'gol', icon: '⚽', headers: ['% Pres', 'Media', 'Manc'], gate: true },
+  giocatori: { title: 'Giocatori', unit: 'pt', icon: '👟', headers: ['% Pres', 'V', 'N', 'P', 'Manc'], gate: true },
+  portieri: { title: 'Portieri', unit: 'pt', icon: '🧤', headers: ['% Pres', 'Sub', 'Media', 'Manc'], gate: true },
+  mvp: { title: 'MVP', unit: 'MVP', icon: '⭐', headers: ['Pres'] }
+};
+
+export function mergeSettings(s) {
+  const out = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+  const merge = (a, b) => {
+    for (const k in b) {
+      const v = b[k];
+      if (v === undefined || v === null) continue;
+      if (typeof v === 'object' && !Array.isArray(v)) a[k] = merge(a[k] && typeof a[k] === 'object' ? a[k] : {}, v);
+      else a[k] = v;
+    }
+    return a;
+  };
+  return merge(out, s || {});
+}
+
+const num = v => (Number.isFinite(+v) ? +v : 0);
+
+const sum = o => Object.values(o || {}).reduce((a, b) => a + num(b), 0);
+
+// Gol di squadra = gol dei propri giocatori + autogol degli avversari (+ eventuali "extra" vecchio formato)
+export function teamScore(t, opp) {
+  if (!t) return 0;
+  return sum(t.goals) + sum(opp?.own) + num(t.extra);
+}
+
+export function matchScore(m) {
+  return { w: teamScore(m.white, m.blue), b: teamScore(m.blue, m.white) };
+}
+
+export function computePlayerStats(state, season) {
+  const st = {};
+  const get = id => st[id] || (st[id] = {
+    id, pres: 0, presW: 0, presB: 0, gol: 0, mvp: 0, v: 0, n: 0, p: 0,
+    gk: { pres: 0, subiti: 0, v: 0, n: 0, p: 0, cs: 0 }, history: []
+  });
+  const played = (state.matches || []).filter(m => m.status === 'disputata' && (!season || m.season === season));
+  for (const m of played) {
+    const { w, b } = matchScore(m);
+    for (const side of ['white', 'blue']) {
+      const t = m[side] || {};
+      const mine = side === 'white' ? w : b;
+      const opp = side === 'white' ? b : w;
+      const res = mine > opp ? 'v' : mine < opp ? 'p' : 'n';
+      const ids = new Set(t.players || []);
+      if (t.goalkeeper) ids.add(t.goalkeeper);
+      for (const id of ids) {
+        const s = get(id);
+        const g = num(t.goals?.[id]);
+        s.pres++; side === 'white' ? s.presW++ : s.presB++;
+        s[res]++; s.gol += g;
+        if (t.mvp === id) s.mvp++;
+        s.history.push({ match: m, side, res, gol: g, own: num(t.own?.[id]), mvp: t.mvp === id, gk: t.goalkeeper === id, score: `${w}-${b}` });
+      }
+      if (t.goalkeeper) {
+        const k = get(t.goalkeeper).gk;
+        k.pres++; k.subiti += opp; k[res]++; if (opp === 0) k.cs++;
+      }
+    }
+  }
+  return st;
+}
+
+function rankRows(rows) {
+  rows.forEach((r, i) => { r.pos = i > 0 && rows[i - 1].val === r.val ? rows[i - 1].pos : i + 1; });
+  return rows;
+}
+
+export function computeRankings(state, season, settings) {
+  const P = settings.points;
+  const st = computePlayerStats(state, season);
+  const adj = (state.adjustments || []).filter(a => a.season === season);
+  const adjFor = (rk, id) => adj.filter(a => a.ranking === rk && a.playerId === id).reduce((s, a) => s + num(a.points), 0);
+  const ids = new Set([...Object.keys(st), ...adj.map(a => a.playerId)]);
+  const name = id => (state.players || []).find(p => p.id === id)?.name || 'Giocatore eliminato';
+  const blank = { pres: 0, gol: 0, mvp: 0, v: 0, n: 0, p: 0, gk: { pres: 0, subiti: 0, v: 0, n: 0, p: 0, cs: 0 } };
+  const out = { marcatori: [], giocatori: [], portieri: [], mvp: [] };
+  const total = (state.matches || []).filter(m => m.status === 'disputata' && (!season || m.season === season)).length;
+  const pct = n => (total ? Math.round(n / total * 100) : 0) + '%';
+
+  for (const id of ids) {
+    const s = st[id] || blank;
+    const base = { id, name: name(id), pres: s.pres };
+
+    let a = adjFor('marcatori', id);
+    if (s.gol || a) out.marcatori.push({ ...base, adj: a, val: s.gol * num(P.marcatori.goal) + a, tie: -s.pres,
+      cols: [pct(s.pres), s.pres ? (s.gol / s.pres).toFixed(2) : '0.00'] });
+
+    a = adjFor('giocatori', id);
+    const g = P.giocatori;
+    if (s.pres || a) out.giocatori.push({ ...base, adj: a,
+      val: s.v * num(g.win) + s.n * num(g.draw) + s.p * num(g.loss) + s.gol * num(g.goal) + s.mvp * num(g.mvp) + a,
+      tie: s.v * 1000 - s.pres, cols: [pct(s.pres), s.v, s.n, s.p] });
+
+    a = adjFor('portieri', id);
+    const k = s.gk, q = P.portieri;
+    if (k.pres || a) out.portieri.push({ ...base, pres: k.pres, adj: a,
+      val: k.v * num(q.win) + k.n * num(q.draw) + k.p * num(q.loss) - k.subiti * num(q.conceded) + a,
+      tie: -(k.pres ? k.subiti / k.pres : 99), cols: [pct(k.pres), k.subiti, k.pres ? (k.subiti / k.pres).toFixed(1) : '-'] });
+
+    a = adjFor('mvp', id);
+    if (s.mvp || a) out.mvp.push({ ...base, adj: a, val: s.mvp * num(P.mvp.mvp) + a, tie: -s.pres,
+      cols: [s.pres] });
+  }
+  // Sbarramento: in classifica solo chi ha almeno minPresence% delle partite disputate.
+  // "Manc" = partite ancora da giocare (tutte di fila) per entrare, sapendo che ogni giovedì le disputate aumentano di 1:
+  // (pres + x) / (total + x) >= t  →  x >= (t·total − 100·pres) / (100 − t)
+  const t = Math.min(100, Math.max(0, num(settings.minPresence)));
+  const needed = pres => {
+    if (t >= 100) return pres >= total ? 0 : Infinity;
+    return Math.max(0, Math.ceil((t * total - 100 * pres) / (100 - t)));
+  };
+  for (const k in out) {
+    const gate = RANK_INFO[k].gate && t > 0;
+    out[k].forEach(r => {
+      r.need = gate ? needed(r.pres) : 0;
+      r.ok = r.need === 0;
+      if (RANK_INFO[k].gate) r.cols.push(!gate || r.ok ? '✓' : (r.need === Infinity ? '—' : r.need));
+    });
+    const sorter = (x, y) => y.val - x.val || y.tie - x.tie || x.name.localeCompare(y.name);
+    const inR = out[k].filter(r => r.ok).sort(sorter);
+    const outR = out[k].filter(r => !r.ok).sort((x, y) => x.need - y.need || sorter(x, y));
+    rankRows(inR);
+    outR.forEach(r => { r.pos = null; });
+    out[k] = [...inR, ...outR];
+  }
+  return out;
+}
+
+export function criteriaText(rank, P) {
+  switch (rank) {
+    case 'marcatori': return `${P.marcatori.goal} punto per gol · a parità, meno presenze`;
+    case 'giocatori': return `Vittoria ${P.giocatori.win} · Pareggio ${P.giocatori.draw} · Sconfitta ${P.giocatori.loss}` +
+      (+P.giocatori.goal ? ` · Gol +${P.giocatori.goal}` : '') + (+P.giocatori.mvp ? ` · MVP +${P.giocatori.mvp}` : '');
+    case 'portieri': return `Vittoria ${P.portieri.win} · Pareggio ${P.portieri.draw} · Sconfitta ${P.portieri.loss}` +
+      (+P.portieri.conceded ? ` · Gol subito −${P.portieri.conceded}` : '');
+    case 'mvp': return `${P.mvp.mvp} punto per ogni MVP (uno per squadra a partita)`;
+  }
+  return '';
+}

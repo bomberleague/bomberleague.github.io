@@ -1,0 +1,19 @@
+{
+  "name": "Bomber League",
+  "short_name": "Bomber League",
+  "description": "Partite di calciotto del giovedì: prenotazioni, risultati, classifiche e albo d'oro.",
+  "id": "./",
+  "start_url": "./#/partite",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1a3b",
+  "theme_color": "#0b1a3b",
+  "lang": "it",
+  "categories": ["sports"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,62 @@
+rules_version = '2';
+// Regole di sicurezza Bomber League — incollale in Firebase → Firestore → Regole
+// Solo questi 2 account Google possono scrivere (minuscolo). Qualsiasi altro account è rifiutato.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in ['fabrizio.sini82@gmail.com', 'francescotarsia1982@gmail.com'];
+    }
+
+    function matchData(matchId) {
+      return get(/databases/$(database)/documents/matches/$(matchId)).data;
+    }
+
+    // Prenotazioni aperte: dal sabato prima fino al calcio d'inizio, partita non ancora giocata
+    function bookingOpen(matchId) {
+      let m = matchData(matchId);
+      return m.status == 'da_disputare' && request.time >= m.bookingOpens
+        && request.time < m.get('bookingCloses', m.kickoff);
+    }
+
+    function validLast(list) {
+      let e = list[list.size() - 1];
+      return e.keys().hasOnly(['name', 'ts', 'pay']) && e.name is string
+        && e.name.size() >= 2 && e.name.size() <= 30 && e.ts is number;
+    }
+
+    // Lettura libera di tutto (i visitatori vedono tutto), scrittura solo admin
+    match /{coll}/{id} {
+      allow read: if coll in ['players', 'matches', 'adjustments', 'albo', 'config', 'bookings', 'notifications'];
+      allow write: if isAdmin();
+    }
+
+    // Chiunque può aggiungere SOLO il proprio nome in fondo alla lista, entro il limite
+    match /bookings/{matchId} {
+      allow create: if request.resource.data.keys().hasOnly(['list'])
+        && request.resource.data.list.size() == 1
+        && validLast(request.resource.data.list)
+        && bookingOpen(matchId);
+      allow update: if request.resource.data.keys().hasOnly(['list'])
+        && request.resource.data.list.size() == resource.data.list.size() + 1
+        && request.resource.data.list.size() <= matchData(matchId).maxPlayers
+        && request.resource.data.list.hasAll(resource.data.list)
+        && validLast(request.resource.data.list)
+        && bookingOpen(matchId);
+    }
+
+    // Collega un dispositivo a una prenotazione (per il promemoria PayPal). Non leggibile dal pubblico.
+    match /bookingTokens/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['matchId', 'name', 'token', 'pay', 'createdAt'])
+        && request.resource.data.token is string && request.resource.data.token.size() < 400
+        && request.resource.data.pay in ['paypal', 'contanti'];
+    }
+
+    // Iscrizioni alle notifiche push (non leggibili dal pubblico)
+    match /subscribers/{token} {
+      allow create, update: if request.resource.data.keys().hasOnly(['token', 'createdAt', 'ua']);
+    }
+  }
+}
