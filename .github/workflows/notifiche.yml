@@ -1,0 +1,25 @@
+name: Notifiche Bomber League
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'   # ogni 10 minuti (GitHub può ritardare di qualche minuto)
+  workflow_dispatch:          # pulsante "Run workflow" per un invio immediato
+
+concurrency: notifiche
+
+jobs:
+  invia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TZ: Europe/Rome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install firebase-admin@12 --prefix notify --no-audit --no-fund
+      - run: node notify/send.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/
