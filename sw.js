@@ -1,5 +1,5 @@
 // Service worker Bomber League: funzionamento offline di base + notifiche push
-const CACHE = 'bl-v3';
+const CACHE = 'bl-v4';
 const ASSETS = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/store.js', 'js/stats.js', 'js/config.js',
   'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.png', 'js/notify.js'];
 
@@ -24,7 +24,7 @@ self.addEventListener('push', e => {
   try { d = e.data ? e.data.json() : {}; } catch { d = { notification: { body: e.data && e.data.text() } }; }
   const n = d.notification || d;
   e.waitUntil(self.registration.showNotification(n.title || 'Bomber League', {
-    body: n.body || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
+    body: n.body || '', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png',
     data: { url: (d.data && d.data.url) || n.click_action || './' }
   }));
 });
