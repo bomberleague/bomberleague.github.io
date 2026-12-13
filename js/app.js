@@ -215,19 +215,47 @@ function viewClassifiche() {
   const R = computeRankings(S, sea, S.settings);
   const info = RANK_INFO[ui.rank], rows = R[ui.rank];
   const medal = p => p === 1 ? '🥇' : p === 2 ? '🥈' : p === 3 ? '🥉' : p;
-  const ncol = 3 + info.headers.length;
-  const row = r => `<tr class="${r.ok && r.pos <= 3 ? 'top p' + r.pos : ''}${r.ok ? '' : ' out'}"><td class="pos">${r.ok ? medal(r.pos) : '–'}</td>
+  const played = S.matches.filter(m => m.status === 'disputata' && m.season === sea).sort(byDesc);
+  // andamento rispetto alla giornata precedente (classifica senza l'ultima partita giocata)
+  let prevPos = null;
+  if (info.trend && played.length >= 2) {
+    const prev = computeRankings({ ...S, matches: S.matches.filter(m => m.id !== played[0].id) }, sea, S.settings)[ui.rank];
+    prevPos = Object.fromEntries(prev.filter(r => r.ok).map(r => [r.id, r.pos]));
+  }
+  const trend = r => {
+    if (!prevPos || !r.ok) return '';
+    const p = prevPos[r.id];
+    if (p == null || r.pos < p) return `<i class="tr up" title="${p == null ? 'Entrato in classifica' : `Era ${p}°`}">▲</i>`;
+    if (r.pos > p) return `<i class="tr down" title="Era ${p}°">▼</i>`;
+    return '<i class="tr eq" title="Stessa posizione">=</i>';
+  };
+  const needIdx = info.needIdx ?? info.headers.length - 1;
+  const cell = (r, c, i) => {
+    const cls = [info.gate && i === needIdx ? `need${r.ok ? ' ok' : ''}` : '', info.valIdx === i ? 'val' : ''].filter(Boolean).join(' ');
+    return `<td${cls ? ` class="${cls}"` : ''}>${c}</td>`;
+  };
+  const ncol = 2 + (info.valInCols ? 0 : 1) + info.headers.length;
+  const row = r => `<tr class="${r.ok && r.pos <= 3 ? 'top p' + r.pos : ''}${r.ok ? '' : ' out'}"><td class="pos">${r.ok ? medal(r.pos) : '–'}${trend(r)}</td>
         <td class="l"><a href="#/giocatore/${r.id}">${pLabel(r.id)}</a>${r.adj ? `<sup class="adj" title="Bonus/malus admin">${r.adj > 0 ? '+' : ''}${r.adj}</sup>` : ''}</td>
-        <td class="val">${r.val}</td>${r.cols.map((c, i) => `<td${i === r.cols.length - 1 && info.gate ? ` class="need${r.ok ? ' ok' : ''}"` : ''}>${c}</td>`).join('')}</tr>`;
+        ${info.valInCols ? '' : `<td class="val">${r.val}</td>`}${r.cols.map((c, i) => cell(r, c, i)).join('')}</tr>`;
   const inR = rows.filter(r => r.ok), outR = rows.filter(r => !r.ok);
+  const t = +S.settings.minPresence || 0, minPres = Math.ceil(t * played.length / 100);
+  const note = ui.rank === 'marcatori' ? `<div class="card rank-note small">
+      <b>Come si calcola</b><br>
+      <b>GOL</b> = gol segnati${+S.settings.points.marcatori.goal !== 1 ? ` × ${S.settings.points.marcatori.goal}` : ''} (più eventuali bonus/malus degli admin, indicati accanto al nome) ·
+      <b>Media</b> = gol fatti ÷ partite giocate (PG) · <b>% Pres</b> = partite giocate ÷ partite disputate.<br>
+      A parità di gol è davanti chi ha giocato meno partite.<br>
+      <b>Sbarramento:</b> entra in classifica chi ha giocato almeno il <b>${t}%</b> delle partite disputate
+      ${played.length ? `(oggi almeno <b>${minPres} su ${played.length}</b>)` : ''}. <b>Manc</b> = partite ancora da giocare, di fila, per entrare.
+      ${prevPos ? '<br><span class="tr up">▲</span> salito · <span class="tr eq">=</span> stabile · <span class="tr down">▼</span> sceso, rispetto alla giornata precedente.' : ''}</div>` : '';
   return `<div class="toolbar"><h1 class="page-title">Classifiche</h1></div>
     <div class="tabs">${Object.entries(RANK_INFO).map(([k, v]) => `<button class="${ui.rank === k ? 'on' : ''}" data-act="rank" data-v="${k}">${v.icon} ${v.title}</button>`).join('')}</div>
     <div class="card table-card">
-      ${rows.length ? `<table class="rank"><thead><tr><th>#</th><th class="l">Giocatore</th><th>${info.unit === 'pt' ? 'Pt' : info.unit === 'gol' ? 'Gol' : 'MVP'}</th>${info.headers.map(h => `<th>${h}</th>`).join('')}</tr></thead>
+      ${rows.length ? `<table class="rank ${ui.rank}"><thead><tr><th>#</th><th class="l">Giocatore</th>${info.valInCols ? '' : `<th>${info.unit === 'pt' ? 'Pt' : 'MVP'}</th>`}${info.headers.map(h => `<th>${h}</th>`).join('')}</tr></thead>
       <tbody>${inR.map(row).join('')}
-      ${outR.length ? `<tr class="gate-row"><td colspan="${ncol}">Sotto lo sbarramento del ${+S.settings.minPresence || 0}% di presenze · Manc = partite da giocare per entrare</td></tr>${outR.map(row).join('')}` : ''}</tbody></table>`
+      ${outR.length ? `<tr class="gate-row"><td colspan="${ncol}">Sotto lo sbarramento del ${t}% di presenze · Manc = partite da giocare per entrare</td></tr>${outR.map(row).join('')}` : ''}</tbody></table>`
         : empty('Nessun dato per questa classifica.', info.icon)}
-    </div>`;
+    </div>${note}`;
 }
 
 function viewGiocatori() {

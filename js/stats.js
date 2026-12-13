@@ -38,7 +38,7 @@ export function closesOf(m, closeHours = 0) { return new Date(kickoffOf(m).getTi
 
 export const RANK_INFO = {
   giocatori: { title: 'Giocatori', unit: 'pt', icon: '👟', headers: ['% Pres', 'V', 'N', 'P', 'Manc'], gate: true },
-  marcatori: { title: 'Marcatori', unit: 'gol', icon: '⚽', headers: ['% Pres', 'Media', 'Manc'], gate: true },
+  marcatori: { title: 'Marcatori', unit: 'gol', icon: '⚽', headers: ['PG', '% Pres', 'Manc', 'GOL', 'Media'], gate: true, valInCols: true, needIdx: 2, valIdx: 3, trend: true },
   portieri: { title: 'Portieri', unit: 'pt', icon: '🧤', headers: ['% Pres', 'Sub', 'Media', 'Manc'], gate: true },
   mvp: { title: 'MVP', unit: 'MVP', icon: '⭐', headers: ['Pres'] }
 };
@@ -127,7 +127,7 @@ export function computeRankings(state, season, settings) {
 
     let a = adjFor('marcatori', id);
     if (s.gol || a) out.marcatori.push({ ...base, adj: a, val: s.gol * num(P.marcatori.goal) + a, tie: -s.pres,
-      cols: [pct(s.pres), s.pres ? (s.gol / s.pres).toFixed(2) : '0.00'] });
+      cols: [s.pres, pct(s.pres)], media: s.pres ? (s.gol / s.pres).toFixed(2) : '0.00' });
 
     a = adjFor('giocatori', id);
     const g = P.giocatori;
@@ -159,6 +159,7 @@ export function computeRankings(state, season, settings) {
       r.need = gate ? needed(r.pres) : 0;
       r.ok = r.need === 0;
       if (RANK_INFO[k].gate) r.cols.push(!gate || r.ok ? '✓' : (r.need === Infinity ? '—' : r.need));
+      if (RANK_INFO[k].valInCols) r.cols.push(r.val, r.media); // marcatori: PG, %Pres, Manc, GOL, Media
     });
     const sorter = (x, y) => y.val - x.val || y.tie - x.tie || x.name.localeCompare(y.name);
     const inR = out[k].filter(r => r.ok).sort(sorter);
