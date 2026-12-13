@@ -244,6 +244,7 @@ function viewClassifiche() {
   const gate = `<b>Sbarramento:</b> entra in classifica chi ha giocato almeno il <b>${t}%</b> delle partite disputate
       ${played.length ? `(oggi almeno <b>${minPres} su ${played.length}</b>)` : ''}. <b>Manc</b> = partite ancora da giocare, di fila, per entrare.`;
   const Pg = S.settings.points.giocatori;
+  const Pk = S.settings.points.portieri;
   const extra = [+Pg.loss ? `sconfitta ${Pg.loss}` : '', +Pg.goal ? `${Pg.goal} per ogni gol` : '', +Pg.mvp ? `${Pg.mvp} per ogni MVP` : ''].filter(Boolean).join(', ');
   const note = ui.rank === 'marcatori' ? `<div class="card rank-note small">
       <b>Come si calcola</b><br>
@@ -255,7 +256,14 @@ function viewClassifiche() {
       <b>Media punti</b> = (<b>${Pg.win}</b> punti per ogni vittoria + <b>${Pg.draw}</b> per ogni pareggio${extra ? ' + ' + extra : ''}) ÷ partite giocate (PG).
       Eventuali bonus/malus degli admin (indicati accanto al nome) si sommano ai punti prima della divisione.<br>
       La classifica è ordinata per media punti; a parità è davanti chi ha giocato più partite, poi chi ha più vittorie.<br>
-      <b>V</b> vinte · <b>N</b> nulle (pareggi) · <b>P</b> perse · <b>% Pres</b> = partite giocate ÷ partite disputate.<br>${gate}${legend}</div>` : '';
+      <b>V</b> vinte · <b>N</b> nulle (pareggi) · <b>P</b> perse · <b>% Pres</b> = partite giocate ÷ partite disputate.<br>${gate}${legend}</div>`
+    : ui.rank === 'portieri' ? `<div class="card rank-note small">
+      <b>Come si calcola</b><br>
+      <b>Media punti</b> = ((<b>${Pk.win}</b> punti per ogni vittoria + <b>${Pk.draw}</b> per ogni pareggio${+Pk.loss ? ` + ${Pk.loss} per ogni sconfitta` : ''})
+      − <b>${+Pk.conceded === 1 ? '' : Pk.conceded + ' × '}</b>gol subiti) ÷ partite giocate in porta (PG). Può anche essere negativa.
+      Eventuali bonus/malus degli admin (indicati accanto al nome) si sommano prima della divisione.<br>
+      La classifica è ordinata per media punti; a parità è davanti chi ha giocato più partite, poi chi ha subito meno gol.<br>
+      Contano solo le partite giocate <b>in porta</b>. <b>V</b> vinte · <b>N</b> nulle · <b>P</b> perse · <b>GS</b> gol subiti · <b>% Pres</b> = partite in porta ÷ partite disputate.<br>${gate}${legend}</div>` : '';
   return `<div class="toolbar"><h1 class="page-title">Classifiche</h1></div>
     <div class="tabs">${Object.entries(RANK_INFO).map(([k, v]) => `<button class="${ui.rank === k ? 'on' : ''}" data-act="rank" data-v="${k}">${v.icon} ${v.title}</button>`).join('')}</div>
     <div class="card table-card">

@@ -19,7 +19,7 @@ export const DEFAULT_SETTINGS = {
   points: {
     marcatori: { goal: 1 },
     giocatori: { win: 3, draw: 1, loss: 0, goal: 0, mvp: 0 },
-    portieri: { win: 3, draw: 1, loss: 0, conceded: 0 },
+    portieri: { win: 3, draw: 1, loss: 0, conceded: 1 },
     mvp: { mvp: 1 }
   }
 };
@@ -39,7 +39,7 @@ export function closesOf(m, closeHours = 0) { return new Date(kickoffOf(m).getTi
 export const RANK_INFO = {
   giocatori: { title: 'Giocatori', unit: 'pt', icon: '👟', headers: ['PG', '% Pres', 'Manc', 'V', 'N', 'P', 'Media'], gate: true, valInCols: true, needIdx: 2, valIdx: 6, trend: true },
   marcatori: { title: 'Marcatori', unit: 'gol', icon: '⚽', headers: ['PG', '% Pres', 'Manc', 'GOL', 'Media'], gate: true, valInCols: true, needIdx: 2, valIdx: 3, trend: true },
-  portieri: { title: 'Portieri', unit: 'pt', icon: '🧤', headers: ['% Pres', 'Sub', 'Media', 'Manc'], gate: true },
+  portieri: { title: 'Portieri', unit: 'pt', icon: '🧤', headers: ['PG', '% Pres', 'Manc', 'V', 'N', 'P', 'GS', 'Media'], gate: true, valInCols: true, needIdx: 2, valIdx: 7, trend: true },
   mvp: { title: 'MVP', unit: 'MVP', icon: '⭐', headers: ['Pres'] }
 };
 
@@ -139,9 +139,11 @@ export function computeRankings(state, season, settings) {
 
     a = adjFor('portieri', id);
     const k = s.gk, q = P.portieri;
-    if (k.pres || a) out.portieri.push({ ...base, pres: k.pres, adj: a,
-      val: k.v * num(q.win) + k.n * num(q.draw) + k.p * num(q.loss) - k.subiti * num(q.conceded) + a,
-      tie: -(k.pres ? k.subiti / k.pres : 99), cols: [pct(k.pres), k.subiti, k.pres ? (k.subiti / k.pres).toFixed(1) : '-'] });
+    // Media punti = ((vittorie × 3 + pareggi × 1) − gol subiti [+ bonus]) ÷ partite giocate in porta
+    const gpts = k.v * num(q.win) + k.n * num(q.draw) + k.p * num(q.loss) - k.subiti * num(q.conceded) + a;
+    const gmedia = k.pres ? Math.round(gpts / k.pres * 100) / 100 : 0;
+    if (k.pres || a) out.portieri.push({ ...base, pres: k.pres, adj: a, val: gmedia, pts: gpts,
+      tie: k.pres * 1000 - k.subiti, cols: [k.pres, pct(k.pres)], after: [k.v, k.n, k.p, k.subiti, gmedia.toFixed(2)] });
 
     a = adjFor('mvp', id);
     if (s.mvp || a) out.mvp.push({ ...base, adj: a, val: s.mvp * num(P.mvp.mvp) + a, tie: -s.pres,
