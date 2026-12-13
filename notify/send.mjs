@@ -58,12 +58,34 @@ async function tick() {
   const allTokens = subscribers.map(s => s.token).filter(Boolean);
 
   const N = settings.notify;
+  const MAXT = 2 * (+settings.booking.maxPerTeam || 9);                 // posti in squadra
+  const MAXL = MAXT + Math.max(0, +(settings.booking.maxReserves ?? 6) || 0); // + lista d'attesa
+  const low = x => String(x || '').trim().toLowerCase();
+  const at = (m, hhmm) => { const [h, mi] = String(hhmm || '12:00').split(':').map(Number); const d = new Date(kickoffOf(m)); d.setHours(h || 0, mi || 0, 0, 0); return d.getTime(); };
+
+  // invio personale a ciascun nome (dispositivi collegati alla prenotazione), registrato una volta sola
+  async function personal(id, type, m, names, links, summaryTitle) {
+    const ref = db.doc('notifications/' + id);
+    if ((await ref.get()).exists) return;
+    let n = 0;
+    for (const name of names) {
+      const toks = links.filter(l => low(l.name) === low(name)).map(l => l.token);
+      if (toks.length) n += await push(toks, compose(type, m, { ...ctx, nome: name }));
+    }
+    await ref.set({ type, matchId: m.id, audience: 'personale', title: summaryTitle,
+      body: `Inviato a ${n} dispositivi`, status: 'sent', createdAt: now, url: `./#/partita/${m.id}` });
+    console.log(`✔ ${id}: ${n}`);
+  }
+  const linksOf = async mid => (await db.collection('bookingTokens').where('matchId', '==', mid).get()).docs.map(d => d.data());
+
   for (const m of matches.filter(x => x.status === 'da_disputare')) {
     const k = kickoffOf(m).getTime();
     const opens = opensOf(m, settings.booking.openTime).getTime();
     const closes = closesOf(m, settings.booking.closeHours).getTime();
     const list = bookings[m.id] || [];
-    const full = list.length >= 2 * (+settings.booking.maxPerTeam || 9);
+    const titolari = list.slice(0, MAXT), riserve = list.slice(MAXT);
+    const full = list.length >= MAXL; // squadre e lista d'attesa piene
+    const v = matchVars(m, { ...ctx, nome: '…' });
 
     if (N.apertura.on && now >= opens && now < closes && now - opens < 12 * H)
       await once(`apertura_${m.id}`, { type: 'apertura', matchId: m.id, audience: 'all', ...compose('apertura', m, ctx) }, allTokens);
@@ -71,25 +93,32 @@ async function tick() {
     if (N.chiusura.on && now >= opens && now < k + 2 * H && (full || (now >= closes && now - closes < 6 * H)))
       await once(`chiusura_${m.id}`, { type: 'chiusura', matchId: m.id, audience: 'all', ...compose('chiusura', m, ctx) }, allTokens);
 
-    // promemoria PayPal personale, il giorno della partita all'orario scelto
-    const [h, mi] = String(settings.paypal.time || '12:00').split(':').map(Number);
-    const at = new Date(kickoffOf(m)); at.setHours(h || 0, mi || 0, 0, 0);
-    if (N.paypal.on && settings.paypal.link && now >= at.getTime() && now - at.getTime() < 6 * H) {
-      const ref = db.doc(`notifications/paypal_${m.id}`);
-      if (!(await ref.get()).exists) {
-        const links = (await db.collection('bookingTokens').where('matchId', '==', m.id).get()).docs.map(d => d.data());
-        const payers = list.filter(e => e.pay === 'paypal');
-        let n = 0;
-        for (const p of payers) {
-          const toks = links.filter(l => l.pay === 'paypal' && l.name.trim().toLowerCase() === p.name.trim().toLowerCase()).map(l => l.token);
-          if (!toks.length) continue;
-          n += await push(toks, compose('paypal', m, { ...ctx, nome: p.name }));
-        }
-        const v = matchVars(m, { ...ctx, nome: '…' });
-        await ref.set({ type: 'paypal', matchId: m.id, audience: 'paypal', title: render(N.paypal.title, v),
-          body: `Promemoria inviato a ${n} dispositivi di chi paga con PayPal`, status: 'sent', createdAt: now, url: `./#/partita/${m.id}` });
-        console.log(`✔ paypal_${m.id}: ${n}`);
+    // promemoria partita, il giorno della partita all'orario scelto, a chi è in squadra
+    const tProm = at(m, N.promemoria?.time || '18:00');
+    if (N.promemoria?.on && now >= tProm && now - tProm < 6 * H && now < k && titolari.length)
+      await personal(`promemoria_${m.id}`, 'promemoria', m, titolari.map(e => e.name), await linksOf(m.id), render(N.promemoria.title, v));
+
+    // promemoria PayPal personale, il giorno della partita all'orario scelto, a chi è in squadra e paga con PayPal
+    const tPay = at(m, settings.paypal.time || '12:00');
+    if (N.paypal.on && settings.paypal.link && now >= tPay && now - tPay < 6 * H) {
+      const ids = titolari.filter(e => e.pay === 'paypal').map(e => e.name);
+      const links = (await linksOf(m.id)).filter(l => l.pay === 'paypal');
+      await personal(`paypal_${m.id}`, 'paypal', m, ids, links, render(N.paypal.title, v));
+    }
+
+    // lista d'attesa: chi era in attesa e ora è in squadra riceve l'avviso
+    if (now < k) {
+      const stRef = db.doc('matchState/' + m.id);
+      const prev = ((await stRef.get()).data()?.riserve) || [];
+      const inSquadra = new Set(titolari.map(e => low(e.name)));
+      const promossi = prev.filter(n => inSquadra.has(low(n)));
+      if (promossi.length && N.promosso?.on) {
+        const links = await linksOf(m.id);
+        for (const name of promossi)
+          await personal(`promosso_${m.id}_${low(name).replace(/[^a-z0-9]+/g, '-')}_${list.length}`, 'promosso', m, [name], links, `${render(N.promosso.title, v)} (${name})`);
       }
+      const now_r = riserve.map(e => e.name);
+      if (JSON.stringify(now_r) !== JSON.stringify(prev)) await stRef.set({ riserve: now_r, updatedAt: now });
     }
   }
 
