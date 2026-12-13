@@ -24,7 +24,7 @@ async function push(tokens, { title, body, url }) {
     const res = await fcm.sendEachForMulticast({
       tokens: tokens.slice(i, i + 500),
       notification: { title, body },
-      webpush: { notification: link ? { icon: abs('icons/icon-192.png') } : {}, ...(link ? { fcmOptions: { link } } : {}) },
+      webpush: { notification: link ? { icon: abs('icons/icon-192.png'), badge: abs('icons/badge-96.png') } : {}, ...(link ? { fcmOptions: { link } } : {}) },
       data: { url: link || './' }
     });
     ok += res.successCount;
