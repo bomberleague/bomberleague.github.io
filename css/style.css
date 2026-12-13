@@ -413,3 +413,13 @@ html, body { overflow-x: clip; } /* "hidden" impediva all'intestazione di restar
 .rank.r-portieri td, .rank.r-portieri th { padding-left: 2px; padding-right: 2px; }
 .rank.r-portieri .pos { width: 44px; }
 @media (max-width: 420px) { .rank.r-portieri { font-size: 12.5px; } .rank.r-portieri th { font-size: 9.5px; } .rank.r-portieri td.l { max-width: 96px; } .rank.r-portieri td.val { font-size: 18px; } }
+
+/* lista d'attesa, annullamento, condivisione */
+.okbox { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.okbox.wait { background: rgba(245, 197, 24, .12); border-color: rgba(245, 197, 24, .5); }
+.wait-h { margin: 12px 0 2px; font-size: 14px; color: var(--gold2); }
+.booklist.riserve li span { color: var(--muted); }
+.wait-note { flex-basis: 100%; margin: 0; color: var(--gold2); }
+.share-row { margin: 4px 0 12px; }
+.btn-wa { width: 100%; background: #25d366; color: #06301a; }
+.btn-wa svg { flex: none; }
