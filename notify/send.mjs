@@ -15,13 +15,7 @@ const SITE = (process.env.SITE_URL || '').replace(/\/?$/, '/');
 const abs = u => (SITE.length > 1 ? new URL(String(u || '').replace(/^\.\//, ''), SITE).href : '');
 
 const all = async name => (await db.collection(name).get()).docs.map(d => ({ id: d.id, ...d.data() }));
-const now = Date.now(), H = 3600e3;
-const settings = mergeSettings((await db.doc('config/settings').get()).data() || {});
-const [players, matches, bookingDocs, subscribers] = await Promise.all([all('players'), all('matches'), all('bookings'), all('subscribers')]);
-const bookings = Object.fromEntries(bookingDocs.map(b => [b.id, b.list || []]));
-const ctx = { players, bookings, settings };
-const allTokens = subscribers.map(s => s.token).filter(Boolean);
-
+let now = Date.now(); const H = 3600e3;
 async function push(tokens, { title, body, url }) {
   tokens = [...new Set(tokens)].filter(Boolean);
   let ok = 0;
@@ -54,51 +48,69 @@ async function once(id, data, tokens) {
   console.log(`✔ ${id}: ${sent}/${tokens.length}`);
 }
 
-const N = settings.notify;
-for (const m of matches.filter(x => x.status === 'da_disputare')) {
-  const k = kickoffOf(m).getTime();
-  const opens = opensOf(m, settings.booking.openTime).getTime();
-  const closes = closesOf(m, settings.booking.closeHours).getTime();
-  const list = bookings[m.id] || [];
-  const full = list.length >= 2 * (+settings.booking.maxPerTeam || 9);
+// un controllo completo: notifiche automatiche + coda manuale
+async function tick() {
+  now = Date.now();
+  const settings = mergeSettings((await db.doc('config/settings').get()).data() || {});
+  const [players, matches, bookingDocs, subscribers] = await Promise.all([all('players'), all('matches'), all('bookings'), all('subscribers')]);
+  const bookings = Object.fromEntries(bookingDocs.map(b => [b.id, b.list || []]));
+  const ctx = { players, bookings, settings };
+  const allTokens = subscribers.map(s => s.token).filter(Boolean);
 
-  if (N.apertura.on && now >= opens && now < closes && now - opens < 12 * H)
-    await once(`apertura_${m.id}`, { type: 'apertura', matchId: m.id, audience: 'all', ...compose('apertura', m, ctx) }, allTokens);
+  const N = settings.notify;
+  for (const m of matches.filter(x => x.status === 'da_disputare')) {
+    const k = kickoffOf(m).getTime();
+    const opens = opensOf(m, settings.booking.openTime).getTime();
+    const closes = closesOf(m, settings.booking.closeHours).getTime();
+    const list = bookings[m.id] || [];
+    const full = list.length >= 2 * (+settings.booking.maxPerTeam || 9);
 
-  if (N.chiusura.on && now >= opens && now < k + 2 * H && (full || (now >= closes && now - closes < 6 * H)))
-    await once(`chiusura_${m.id}`, { type: 'chiusura', matchId: m.id, audience: 'all', ...compose('chiusura', m, ctx) }, allTokens);
+    if (N.apertura.on && now >= opens && now < closes && now - opens < 12 * H)
+      await once(`apertura_${m.id}`, { type: 'apertura', matchId: m.id, audience: 'all', ...compose('apertura', m, ctx) }, allTokens);
 
-  // promemoria PayPal personale, il giorno della partita all'orario scelto
-  const [h, mi] = String(settings.paypal.time || '12:00').split(':').map(Number);
-  const at = new Date(kickoffOf(m)); at.setHours(h || 0, mi || 0, 0, 0);
-  if (N.paypal.on && settings.paypal.link && now >= at.getTime() && now - at.getTime() < 6 * H) {
-    const ref = db.doc(`notifications/paypal_${m.id}`);
-    if (!(await ref.get()).exists) {
-      const links = (await db.collection('bookingTokens').where('matchId', '==', m.id).get()).docs.map(d => d.data());
-      const payers = list.filter(e => e.pay === 'paypal');
-      let n = 0;
-      for (const p of payers) {
-        const toks = links.filter(l => l.pay === 'paypal' && l.name.trim().toLowerCase() === p.name.trim().toLowerCase()).map(l => l.token);
-        if (!toks.length) continue;
-        n += await push(toks, compose('paypal', m, { ...ctx, nome: p.name }));
+    if (N.chiusura.on && now >= opens && now < k + 2 * H && (full || (now >= closes && now - closes < 6 * H)))
+      await once(`chiusura_${m.id}`, { type: 'chiusura', matchId: m.id, audience: 'all', ...compose('chiusura', m, ctx) }, allTokens);
+
+    // promemoria PayPal personale, il giorno della partita all'orario scelto
+    const [h, mi] = String(settings.paypal.time || '12:00').split(':').map(Number);
+    const at = new Date(kickoffOf(m)); at.setHours(h || 0, mi || 0, 0, 0);
+    if (N.paypal.on && settings.paypal.link && now >= at.getTime() && now - at.getTime() < 6 * H) {
+      const ref = db.doc(`notifications/paypal_${m.id}`);
+      if (!(await ref.get()).exists) {
+        const links = (await db.collection('bookingTokens').where('matchId', '==', m.id).get()).docs.map(d => d.data());
+        const payers = list.filter(e => e.pay === 'paypal');
+        let n = 0;
+        for (const p of payers) {
+          const toks = links.filter(l => l.pay === 'paypal' && l.name.trim().toLowerCase() === p.name.trim().toLowerCase()).map(l => l.token);
+          if (!toks.length) continue;
+          n += await push(toks, compose('paypal', m, { ...ctx, nome: p.name }));
+        }
+        const v = matchVars(m, { ...ctx, nome: '…' });
+        await ref.set({ type: 'paypal', matchId: m.id, audience: 'paypal', title: render(N.paypal.title, v),
+          body: `Promemoria inviato a ${n} dispositivi di chi paga con PayPal`, status: 'sent', createdAt: now, url: `./#/partita/${m.id}` });
+        console.log(`✔ paypal_${m.id}: ${n}`);
       }
-      const v = matchVars(m, { ...ctx, nome: '…' });
-      await ref.set({ type: 'paypal', matchId: m.id, audience: 'paypal', title: render(N.paypal.title, v),
-        body: `Promemoria inviato a ${n} dispositivi di chi paga con PayPal`, status: 'sent', createdAt: now, url: `./#/partita/${m.id}` });
-      console.log(`✔ paypal_${m.id}: ${n}`);
     }
+  }
+
+  // coda manuale (formazioni, aggiornamenti, prove)
+  const queued = await db.collection('notifications').where('status', '==', 'pending').get();
+  for (const d of queued.docs) {
+    const n = d.data();
+    const tokens = n.audience === 'token' ? [n.token] : allTokens;
+    await d.ref.update({ status: 'sending' });
+    const sent = await push(tokens, n);
+    await d.ref.update({ status: 'sent', sentAt: Date.now(), delivered: sent });
+    console.log(`✔ ${n.type} ${d.id}: ${sent}/${tokens.length}`);
   }
 }
 
-// coda manuale (formazioni, aggiornamenti, prove)
-const queued = await db.collection('notifications').where('status', '==', 'pending').get();
-for (const d of queued.docs) {
-  const n = d.data();
-  const tokens = n.audience === 'token' ? [n.token] : allTokens;
-  await d.ref.update({ status: 'sending' });
-  const sent = await push(tokens, n);
-  await d.ref.update({ status: 'sent', sentAt: Date.now(), delivered: sent });
-  console.log(`✔ ${n.type} ${d.id}: ${sent}/${tokens.length}`);
+// L'automazione parte ogni 5 minuti (minimo consentito da GitHub);
+// mentre è accesa controlla ogni minuto, così le notifiche arrivano entro 1-2 minuti.
+const ROUNDS = +(process.env.ROUNDS || 4);
+for (let r = 0; r < ROUNDS; r++) {
+  try { await tick(); } catch (e) { console.error('Errore nel controllo:', e.message); }
+  if (r < ROUNDS - 1) await new Promise(res => setTimeout(res, 60e3));
 }
 console.log('Fatto.');
 process.exit(0);
