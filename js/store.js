@@ -168,7 +168,7 @@ function demoStore(onChange) {
     async queueNotification(n) { // in demo la notifica risulta subito "inviata"
       data.notifications = [{ ...clean(n), id: uid(), status: 'sent', createdAt: Date.now(), sentAt: Date.now() }, ...(data.notifications || [])];
       ok();
-      try { if (Notification.permission === 'granted') new Notification(n.title, { body: n.body, icon: 'icons/icon-192.png' }); } catch { /* */ }
+      try { if (Notification.permission === 'granted') new Notification(n.title, { body: n.body, icon: 'icons/icon-192.png', badge: 'icons/badge-96.png' }); } catch { /* */ }
     },
     async deleteNotification(id) { data.notifications = (data.notifications || []).filter(x => x.id !== id); ok(); },
     async removeBooking(matchId, idx) { data.bookings[matchId] = (data.bookings[matchId] || []).filter((_, i) => i !== idx); ok(); },
