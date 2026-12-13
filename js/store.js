@@ -14,13 +14,20 @@ const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
 export { kickoffOf, opensOf, closesOf };
 
-function appendBooking(list, name, max, pay) {
+// max = posti in squadra + lista d'attesa. h = impronta della chiave segreta che permette di annullare
+function appendBooking(list, name, max, pay, h) {
   const n = String(name || '').trim().replace(/\s+/g, ' ');
   if (n.length < 2 || n.length > 30) throw new Error('NOME');
   if (list.length >= max) throw new Error('PIENO');
   if (list.some(e => norm(e.name) === norm(n))) throw new Error('DUP');
-  return [...list, { name: n, ts: Date.now(), pay: pay === 'paypal' ? 'paypal' : 'contanti' }];
+  return [...list, { name: n, ts: Date.now(), pay: pay === 'paypal' ? 'paypal' : 'contanti', h }];
 }
+// chiave segreta (resta solo su questo telefono) e la sua impronta SHA-256 (salvata nella prenotazione)
+async function sha256hex(t) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function newSecret() { return [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join(''); }
 
 // ---------------------------------------------------------------- FIREBASE
 async function firebaseStore(onChange) {
@@ -53,6 +60,11 @@ async function firebaseStore(onChange) {
     emit(null, { user: u ? { email, name: u.displayName || email } : null, isAdmin: !!u && admins.includes(email) });
   });
   au.getRedirectResult(auth).catch(e => console.warn(e));
+  // collega il dispositivo alla prenotazione (serve per promemoria partita, PayPal e avviso posto liberato)
+  async function linkDevice(matchId, name, pay) {
+    let token = null; try { token = localStorage.getItem('bl_token'); } catch { /* */ }
+    if (token) await fs.addDoc(fs.collection(db, 'bookingTokens'), { matchId, name: String(name).trim(), token, pay: pay === 'paypal' ? 'paypal' : 'contanti', createdAt: Date.now() }).catch(e => console.warn(e));
+  }
 
   return {
     async login() {
@@ -84,16 +96,28 @@ async function firebaseStore(onChange) {
       await fs.deleteDoc(fs.doc(db, 'bookings', id)).catch(() => {});
     },
     async book(matchId, name, max, pay) {
+      const secret = newSecret(), h = await sha256hex(secret);
       await fs.runTransaction(db, async tx => {
         const ref = fs.doc(db, 'bookings', matchId);
         const snap = await tx.get(ref);
         const list = snap.exists() ? (snap.data().list || []) : [];
-        const nl = appendBooking(list, name, max, pay);
+        const nl = appendBooking(list, name, max, pay, h);
         snap.exists() ? tx.update(ref, { list: nl }) : tx.set(ref, { list: nl });
       });
-      // collega il dispositivo alla prenotazione (serve per il promemoria PayPal personale)
-      let token = null; try { token = localStorage.getItem('bl_token'); } catch { /* */ }
-      if (token) await fs.addDoc(fs.collection(db, 'bookingTokens'), { matchId, name: String(name).trim(), token, pay: pay === 'paypal' ? 'paypal' : 'contanti', createdAt: Date.now() }).catch(e => console.warn(e));
+      setTimeout(() => linkDevice(matchId, name, pay), 0);
+      return secret;
+    },
+    // annulla la propria prenotazione: serve la chiave segreta salvata su questo telefono
+    async cancelBooking(matchId, secret) {
+      const h = await sha256hex(secret);
+      await fs.runTransaction(db, async tx => {
+        const ref = fs.doc(db, 'bookings', matchId);
+        const snap = await tx.get(ref);
+        const list = snap.exists() ? (snap.data().list || []) : [];
+        const idx = list.findIndex(e => e.h === h);
+        if (idx < 0) throw new Error('NONTROVATA');
+        tx.update(ref, { list: list.filter((_, i) => i !== idx), cancelKey: secret, cancelIdx: idx });
+      });
     },
     queueNotification: n => fs.addDoc(fs.collection(db, 'notifications'), { ...clean(n), status: 'pending', createdAt: Date.now() }),
     deleteNotification: id => fs.deleteDoc(fs.doc(db, 'notifications', id)),
@@ -135,7 +159,7 @@ async function firebaseStore(onChange) {
 
 // ---------------------------------------------------------------- DEMO
 function demoStore(onChange) {
-  const KEY = 'bl_demo_v5';
+  const KEY = 'bl_demo_v6';
   let mem = null;
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return mem; } };
   const save = () => { mem = data; try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* memoria */ } };
@@ -164,7 +188,15 @@ function demoStore(onChange) {
       return ok(id);
     },
     async deleteMatch(id) { data.matches = data.matches.filter(m => m.id !== id); delete data.bookings[id]; ok(); },
-    async book(matchId, name, max, pay) { data.bookings[matchId] = appendBooking(data.bookings[matchId] || [], name, max, pay); ok(); },
+    async book(matchId, name, max, pay) {
+      const secret = newSecret(), h = await sha256hex(secret);
+      data.bookings[matchId] = appendBooking(data.bookings[matchId] || [], name, max, pay, h); ok(); return secret;
+    },
+    async cancelBooking(matchId, secret) {
+      const h = await sha256hex(secret), list = data.bookings[matchId] || [];
+      if (!list.some(e => e.h === h)) throw new Error('NONTROVATA');
+      data.bookings[matchId] = list.filter(e => e.h !== h); ok();
+    },
     async queueNotification(n) { // in demo la notifica risulta subito "inviata"
       data.notifications = [{ ...clean(n), id: uid(), status: 'sent', createdAt: Date.now(), sentAt: Date.now() }, ...(data.notifications || [])];
       ok();

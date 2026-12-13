@@ -7,6 +7,8 @@ const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'lug
 export const NOTIFY_TYPES = {
   apertura: { label: 'Apertura prenotazioni', icon: '🟢', when: 'Automatica, il sabato prima della partita all\'orario di apertura.', vars: ['giorno', 'data', 'ora', 'posti', 'prenotati'] },
   chiusura: { label: 'Chiusura prenotazioni', icon: '🔒', when: 'Automatica, quando la lista è completa o alla chiusura delle prenotazioni.', vars: ['giorno', 'data', 'ora', 'prenotati', 'posti'] },
+  promemoria: { label: 'Promemoria partita', icon: '⏰', when: 'Automatica, il giorno della partita all\'orario scelto, a chi è in squadra (non in lista d\'attesa).', vars: ['nome', 'giorno', 'data', 'ora', 'quota'] },
+  promosso: { label: 'Posto liberato (lista d\'attesa)', icon: '🎉', when: 'Automatica, a chi passa dalla lista d\'attesa alla squadra perché qualcuno ha annullato.', vars: ['nome', 'giorno', 'data', 'ora'] },
   formazioni: { label: 'Formazione squadre', icon: '👕', when: 'Manuale: dagli admin, salvando la partita con "Invia formazioni".', vars: ['giorno', 'data', 'ora', 'bianchi', 'blu'] },
   paypal: { label: 'Promemoria quota PayPal', icon: '💶', when: 'Automatica, il giorno della partita all\'orario scelto, solo a chi si è prenotato scegliendo PayPal.', vars: ['nome', 'quota', 'link', 'giorno', 'data', 'ora'] },
   aggiornamento: { label: 'Aggiornamento partite', icon: '📣', when: 'Manuale: dagli admin, salvando la partita con "Invia aggiornamento".', vars: ['giorno', 'data', 'ora', 'risultato', 'commento', 'note'] }
@@ -40,7 +42,7 @@ export function matchVars(m, ctx) {
     posti: Math.max(0, max - list.length), prenotati: list.length,
     bianchi: team(m.white), blu: team(m.blue),
     risultato: m.status === 'disputata' ? `Risultato: BIANCHI ${w} – ${b} BLU` : 'Partita da disputare',
-    note: m.notes || '', commento: m.commento || '', quota: ctx.settings.fieldFee || '', link: paypalLink(ctx.settings), nome: ctx.nome || ''
+    note: m.notes || '', commento: m.commento || '', quota: ctx.settings.fieldFee || (+String(ctx.settings.paypal?.amount || '').replace(',', '.') > 0 ? `€ ${ctx.settings.paypal.amount}` : 'campo'), link: paypalLink(ctx.settings), nome: ctx.nome || ''
   };
 }
 

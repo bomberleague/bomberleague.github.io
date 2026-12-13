@@ -7,10 +7,12 @@ export const DEFAULT_SETTINGS = {
   defaultPlace: '',
   fieldFee: '',
   minPresence: 60, // sbarramento % presenze per marcatori, giocatori, portieri
-  booking: { openTime: '09:00', maxPerTeam: 9, closeHours: 0 },
+  booking: { openTime: '09:00', maxPerTeam: 9, closeHours: 0, maxReserves: 6 },
   paypal: { link: '', amount: '', time: '12:00' },
   notify: {
     apertura: { on: true, title: 'Prenotazioni aperte! ⚽', body: 'Si gioca {giorno} {data} alle {ora}. Prenota il tuo posto: ancora {posti} posti liberi.' },
+    promemoria: { on: true, time: '18:00', title: 'Oggi si gioca! ⚽', body: 'Ciao {nome}, ci vediamo {giorno} alle {ora}. Non mancare!' },
+    promosso: { on: true, title: 'Sei dentro! 🎉', body: 'Ciao {nome}, si è liberato un posto per {giorno} {data} alle {ora}: dalla lista d\'attesa passi in squadra!' },
     chiusura: { on: true, title: 'Prenotazioni chiuse 🔒', body: 'Lista chiusa per {giorno} {data}: {prenotati} prenotati. Ci vediamo in campo alle {ora}!' },
     formazioni: { on: true, title: 'Formazioni di {giorno} {data}', body: '⚪ BIANCHI: {bianchi}\n🔵 BLU: {blu}' },
     paypal: { on: true, title: 'Quota campo 💶', body: 'Ciao {nome}, ricordati la quota di {quota} per {giorno} {data}. Paga qui: {link}' },
@@ -135,7 +137,8 @@ export function computeRankings(state, season, settings) {
     // Media punti = (vittorie × 3 + pareggi × 1 [+ bonus]) ÷ partite giocate
     const pts = s.v * num(g.win) + s.n * num(g.draw) + s.p * num(g.loss) + s.gol * num(g.goal) + s.mvp * num(g.mvp) + a;
     const media = s.pres ? Math.round(pts / s.pres * 100) / 100 : 0;
-    if (s.pres || a) out.giocatori.push({ ...base, adj: a, val: media, pts,
+    const ruoloPortiere = (state.players || []).find(p => p.id === id)?.role === 'portiere';
+    if ((s.pres || a) && !ruoloPortiere) out.giocatori.push({ ...base, adj: a, val: media, pts,
       tie: s.pres * 1000 + s.v, cols: [s.pres, pct(s.pres)], after: [s.v, s.n, s.p, media.toFixed(2)] });
 
     a = adjFor('portieri', id);

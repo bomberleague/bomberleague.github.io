@@ -29,8 +29,11 @@ const sortPlayers = list => [...list].sort((a, b) => (a.number === '' || a.numbe
 const numField = v => `<input name="number" type="number" min="0" max="99" inputmode="numeric" placeholder="N°" value="${esc(v ?? '')}">`;
 const parseNum = v => { v = String(v ?? '').trim(); if (v === '') return ''; const n = Math.round(+v); return Number.isFinite(n) && n >= 0 && n <= 99 ? n : null; };
 const season = () => S.settings.currentSeason;
-const maxTotal = () => 2 * (+S.settings.booking.maxPerTeam || 9);
-const matchOpts = (st = S.settings) => ({ openTime: st.booking.openTime, closeHours: st.booking.closeHours, maxTotal: 2 * (+st.booking.maxPerTeam || 9) });
+const maxTotal = () => 2 * (+S.settings.booking.maxPerTeam || 9);            // posti in squadra
+const maxReserves = () => Math.max(0, +(S.settings.booking.maxReserves ?? 6) || 0); // posti in lista d'attesa
+const maxList = () => maxTotal() + maxReserves();
+const matchOpts = (st = S.settings) => ({ openTime: st.booking.openTime, closeHours: st.booking.closeHours,
+  maxTotal: 2 * (+st.booking.maxPerTeam || 9) + Math.max(0, +(st.booking.maxReserves ?? 6) || 0) });
 const closes = m => closesOf(m, S.settings.booking.closeHours);
 const nctx = () => ({ players: S.players, bookings: S.bookings, settings: S.settings });
 const fmtDay = m => { const d = kickoffOf(m); return `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]} ${d.getFullYear()}`; };
@@ -47,13 +50,16 @@ function bookingStatus(m) {
   const now = new Date();
   if (now < opensOf(m, S.settings.booking.openTime)) return 'presto';
   if (now >= closes(m)) return 'chiuse';
-  if ((S.bookings[m.id] || []).length >= maxTotal()) return 'complete';
+  const n = (S.bookings[m.id] || []).length;
+  if (n >= maxList()) return 'complete';
+  if (n >= maxTotal()) return 'attesa';
   return 'aperte';
 }
 function bookingBadge(m) {
   const bs = bookingStatus(m);
   if (bs === 'aperte') return '<span class="badge ok">Prenotazioni aperte</span>';
   if (bs === 'complete') return '<span class="badge full">Completo</span>';
+  if (bs === 'attesa') return '<span class="badge full">Completo · lista d\'attesa aperta</span>';
   if (bs === 'presto') return `<span class="badge soon">Aprono ${fmtTs(opensOf(m, S.settings.booking.openTime))}</span>`;
   return '<span class="badge off">Prenotazioni chiuse</span>';
 }
@@ -66,7 +72,7 @@ function toast(msg) {
 function errMsg(e) {
   const m = e?.message || String(e);
   if (e?.code === 'permission-denied') return 'Operazione non consentita (prenotazioni chiuse o permessi mancanti)';
-  return { PIENO: 'Posti esauriti!', DUP: 'Questo nome è già nella lista', NOME: 'Inserisci un nome valido (2–30 caratteri)' }[m] || m;
+  return { PIENO: 'Posti esauriti, anche in lista d\'attesa!', DUP: 'Questo nome è già nella lista', NOME: 'Inserisci un nome valido (2–30 caratteri)', NONTROVATA: 'Prenotazione non trovata (forse già annullata)' }[m] || m;
 }
 function modal({ title, html = '', ok = 'OK', cancel = 'Annulla', danger = false }) {
   return new Promise(res => {
@@ -105,6 +111,39 @@ function renderChrome() {
   document.querySelectorAll('nav.mainnav a').forEach(a => a.classList.toggle('on', a.dataset.p === (map[page] || page)));
 }
 
+// ------------------------------------------------------------ condivisione WhatsApp
+const WA_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.3.8 3.2.7a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .1-1.3c0-.1-.2-.2-.4-.3Z"/></svg>';
+function shareText(m) {
+  const site = location.origin + location.pathname;
+  const link = /^https?:/.test(site) && !/claude|localhost/.test(location.hostname) ? `\n👉 ${site}#/partita/${m.id}` : '';
+  const head = `⚽ BOMBER LEAGUE · ${fmtDay(m)} ore ${m.time}`;
+  if (m.status === 'disputata') {
+    const { w, b } = matchScore(m);
+    const lines = [head, '', `⚪ BIANCHI ${w} – ${b} BLU 🔵`];
+    for (const [side, T] of [['white', 'BIANCHI'], ['blue', 'BLU']]) {
+      const t = m[side] || {};
+      const sc = Object.entries(t.goals || {}).filter(([, n]) => +n > 0).sort((a, c) => c[1] - a[1]).map(([id, n]) => pName(id) + (+n > 1 ? ` x${n}` : ''));
+      const og = Object.entries(t.own || {}).filter(([, n]) => +n > 0).map(([id]) => pName(id) + ' (autogol)');
+      if (sc.length) lines.push(`⚽ ${T}: ${sc.join(', ')}`);
+      if (og.length) lines.push(`🙈 ${og.join(', ')}`);
+    }
+    const mvps = [['white', 'BIANCHI'], ['blue', 'BLU']].filter(([sd]) => m[sd]?.mvp).map(([sd, T]) => `${pName(m[sd].mvp)} (${T})`);
+    if (mvps.length) lines.push(`⭐ MVP: ${mvps.join(' · ')}`);
+    if (m.commento) lines.push('', '🎙️ ' + m.commento.replace(/^📰\s*/, ''));
+    return lines.join('\n') + link;
+  }
+  const list = S.bookings[m.id] || [], max = maxTotal();
+  const lines = [head, '', `📋 Prenotati ${Math.min(list.length, max)}/${max}`];
+  list.slice(0, max).forEach((e, i) => lines.push(`${i + 1}. ${e.name}`));
+  if (list.length > max) { lines.push('', '⏳ Lista d\'attesa'); list.slice(max).forEach((e, i) => lines.push(`${i + 1}. ${e.name}`)); }
+  const team = (t, T) => { const ids = [...new Set([...(t?.goalkeeper ? [t.goalkeeper] : []), ...(t?.players || [])])]; return ids.length ? `${T}: ${ids.map(pName).join(', ')}` : ''; };
+  const tw = team(m.white, '⚪ BIANCHI'), tb = team(m.blue, '🔵 BLU');
+  if (tw || tb) lines.push('', tw, tb);
+  const bs = bookingStatus(m);
+  if (bs === 'aperte' || bs === 'attesa') lines.push('', bs === 'aperte' ? '✍️ Prenotati dall\'app!' : '✍️ Squadre complete: c\'è ancora la lista d\'attesa.');
+  return lines.filter(x => x !== undefined).join('\n') + link;
+}
+
 // ------------------------------------------------------------ views
 function reminderBanner() {
   const mine = LS.get('bl_mybookings', {}), now = Date.now();
@@ -131,7 +170,7 @@ function matchCard(m) {
     <div class="mc-body">
       <div class="mc-title">${GIORNI[d.getDay()]} · ${esc(m.time)}</div>
       ${played ? `<div class="mini-score"><span class="chip w">BIANCHI</span><b>${w} – ${b}</b><span class="chip b">BLU</span></div>`
-        : `<div class="mc-sub">${bookingBadge(m)} <span class="muted">${n}/${maxTotal()}</span></div>`}
+        : `<div class="mc-sub">${bookingBadge(m)} <span class="muted">${Math.min(n, maxTotal())}/${maxTotal()}${n > maxTotal() ? ` · +${n - maxTotal()} in attesa` : ''}</span></div>`}
     </div><span class="chev">›</span></a>`;
 }
 
@@ -169,12 +208,18 @@ function viewPartita(id) {
   if (!m) return empty('Partita non trovata.', '🤷');
   const played = m.status === 'disputata', { w, b } = matchScore(m);
   const list = S.bookings[m.id] || [], max = maxTotal();
+  const titolari = list.slice(0, max), riserve = list.slice(max);
   const mine = LS.get('bl_mybookings', {})[m.id];
-  const iAmIn = mine && list.some(e => norm(e.name) === norm(mine));
+  const myIdx = mine ? list.findIndex(e => norm(e.name) === norm(mine)) : -1;
+  const iAmIn = myIdx >= 0, inAttesa = myIdx >= max;
+  const canCancel = iAmIn && LS.get('bl_mykeys', {})[m.id] && m.status === 'da_disputare' && new Date() < kickoffOf(m);
   const bs = bookingStatus(m);
   const statusText = { aperte: `Prenotazioni aperte fino a ${fmtTs(closes(m))} · max ${S.settings.booking.maxPerTeam} per squadra`,
+    attesa: `Squadre al completo: ci si può ancora mettere in lista d'attesa (${maxReserves()} posti) fino a ${fmtTs(closes(m))}`,
     presto: `Le prenotazioni aprono ${fmtTs(opensOf(m, S.settings.booking.openTime))}`,
     complete: 'Lista completa! 🎉', chiuse: 'Prenotazioni chiuse' }[bs];
+  const li = (e, i) => `<li><span>${esc(e.name)}${S.isAdmin && e.pay === 'paypal' ? ' <i class="pp" title="Paga con PayPal">PayPal</i>' : ''}</span><small class="muted">${fmtTs(e.ts)}</small>
+        ${S.isAdmin ? `<button class="x" data-act="unbook" data-m="${m.id}" data-i="${i}" aria-label="Rimuovi">✕</button>` : ''}</li>`;
   return `<a class="back" href="#/partite">‹ Partite</a>
     <div class="card match-head">
       <div class="mh-date">${fmtDay(m)} · ${esc(m.time)}</div>
@@ -189,23 +234,27 @@ function viewPartita(id) {
     <div class="teams">${teamCol(m, 'white')}${teamCol(m, 'blue')}</div>
     ${played && m.commento ? `<section class="card commento"><h3 class="sec">🎙️ Il commento</h3><p>${esc(m.commento)}</p></section>` : ''}
     ${m.status === 'da_disputare' ? `<section class="card">
-      <h3 class="sec">Prenotazioni <span class="count">${list.length}/${max}</span></h3>
-      <div class="progress"><i style="width:${Math.min(100, list.length / max * 100)}%"></i></div>
+      <h3 class="sec">Prenotazioni <span class="count">${titolari.length}/${max}</span></h3>
+      <div class="progress"><i style="width:${Math.min(100, titolari.length / max * 100)}%"></i></div>
       <p class="muted small">${statusText}</p>
-      ${iAmIn ? `<div class="okbox">✅ Sei in lista come <b>${esc(mine)}</b></div>` : ''}
-      ${bs === 'aperte' && !iAmIn ? `<form class="bookform" data-form="book" data-m="${m.id}">
+      ${iAmIn ? `<div class="okbox ${inAttesa ? 'wait' : ''}"><span>${inAttesa ? `⏳ Sei in <b>lista d'attesa</b> (n° ${myIdx - max + 1}) come <b>${esc(mine)}</b>. Se si libera un posto entri in squadra e ti avvisiamo.` : `✅ Sei in lista come <b>${esc(mine)}</b>`}</span>
+        ${canCancel ? `<button type="button" class="btn ghost sm" data-act="cancelbook" data-m="${m.id}">Annulla prenotazione</button>` : ''}</div>` : ''}
+      ${(bs === 'aperte' || bs === 'attesa') && !iAmIn ? `<form class="bookform" data-form="book" data-m="${m.id}">
+        ${bs === 'attesa' ? '<p class="small wait-note">Le squadre sono complete: ti metti in <b>lista d\'attesa</b>.</p>' : ''}
         <input name="name" maxlength="30" autocomplete="name" placeholder="Il tuo nome" value="${esc(LS.get('bl_myname', ''))}" required>
         ${paypalLink(S.settings) ? `<div class="paychoice"><span class="muted small">Quota campo:</span>
           <label><input type="radio" name="pay" value="contanti" ${LS.get('bl_pay', 'contanti') !== 'paypal' ? 'checked' : ''}> 💵 Contanti</label>
           <label><input type="radio" name="pay" value="paypal" ${LS.get('bl_pay') === 'paypal' ? 'checked' : ''}> 🅿️ PayPal</label></div>` : ''}
-        <button class="btn btn-gold">Prenotati</button></form>` : ''}
-      <ol class="booklist">${list.map((e, i) => `<li><span>${esc(e.name)}${S.isAdmin && e.pay === 'paypal' ? ' <i class="pp" title="Paga con PayPal">PayPal</i>' : ''}</span><small class="muted">${fmtTs(e.ts)}</small>
-        ${S.isAdmin ? `<button class="x" data-act="unbook" data-m="${m.id}" data-i="${i}" aria-label="Rimuovi">✕</button>` : ''}</li>`).join('')}</ol>
+        <button class="btn btn-gold">${bs === 'attesa' ? 'Mettimi in attesa' : 'Prenotati'}</button></form>` : ''}
+      <ol class="booklist">${titolari.map(li).join('')}</ol>
+      ${riserve.length ? `<h4 class="wait-h">⏳ Lista d'attesa <span class="muted small">${riserve.length}/${maxReserves()}</span></h4>
+      <ol class="booklist riserve">${riserve.map((e, k) => li(e, k + max)).join('')}</ol>` : ''}
       ${list.length ? '' : '<p class="muted small">Ancora nessun prenotato.</p>'}
       ${S.settings.fieldFee || paypalLink(S.settings) ? `<div class="fee">💶 Quota campo${S.settings.fieldFee ? `: <b>${esc(S.settings.fieldFee)}</b>` : ''}
         ${paypalLink(S.settings) ? `<a class="btn btn-pp sm" href="${esc(paypalLink(S.settings))}" target="_blank" rel="noopener">Paga con PayPal</a>` : ''}</div>` : ''}
       <p class="muted small">Le squadre le fanno gli admin 😉</p>
     </section>` : ''}
+    <div class="share-row"><button type="button" class="btn btn-wa" data-act="share" data-m="${m.id}">${WA_ICON} ${played ? 'Condividi il risultato' : 'Condividi la partita'}</button></div>
     ${S.isAdmin ? `<div class="admin-row"><a class="btn btn-gold" href="#/admin/partita/${m.id}">✏️ Modifica</a>
       <button class="btn btn-red" data-act="delmatch" data-id="${m.id}">🗑 Elimina</button></div>` : ''}`;
 }
@@ -450,6 +499,7 @@ function viewAdminImpostazioni() {
     <div class="card grid-form"><h3 class="sec span2">Prenotazioni</h3>
       <label>Apertura (sabato, ore)<input type="time" data-s="booking.openTime" value="${esc(s.booking.openTime)}"></label>
       ${n('booking.maxPerTeam', 'Max per squadra', s.booking.maxPerTeam)}
+      ${n('booking.maxReserves', 'Posti in lista d\'attesa', s.booking.maxReserves ?? 6)}
       <label class="span2">Chiusura prenotazioni (ore prima della partita, 0 = al calcio d'inizio)<input type="number" min="0" step="1" data-s="booking.closeHours" value="${esc(s.booking.closeHours ?? 0)}"></label></div>
     <div class="card grid-form"><h3 class="sec span2">📏 Sbarramento classifiche</h3>
       <label class="span2">% minima di presenze (Marcatori, Giocatori, Portieri)<input type="number" min="0" max="100" step="1" data-s="minPresence" value="${esc(s.minPresence)}"></label></div>
@@ -524,6 +574,7 @@ function viewAdminNotifiche() {
       <div class="nhead"><h3 class="sec">${t.icon} ${t.label}</h3>
         <label class="switch"><input type="checkbox" data-n="notify.${k}.on" ${c.on ? 'checked' : ''}><span></span></label></div>
       <p class="muted small">${t.when}</p>
+      ${k === 'promemoria' ? `<label>Orario di invio (giorno della partita)<input type="time" data-n="notify.promemoria.time" value="${esc(c.time || '18:00')}"></label>` : ''}
       <label>Titolo<input data-n="notify.${k}.title" value="${esc(c.title)}" maxlength="80"></label>
       <label>Messaggio<textarea data-n="notify.${k}.body" rows="3" maxlength="400">${esc(c.body)}</textarea></label>
       <div class="chips">${t.vars.map(x => `<button type="button" class="chipbtn" data-act="ins" data-k="${k}" data-v="{${x}}">{${x}}</button>`).join('')}</div>
@@ -631,6 +682,23 @@ const actions = {
     LS.set('bl_mybookings', {}); sdraft = null; ui.filter = 'disputate';
     toast(`Stagione ${cur} nell'albo d'oro 🏆 · Benvenuta stagione ${r.next.trim()}!`); location.hash = '#/albo';
   },
+  async cancelbook(t) {
+    const mid = t.dataset.m, keys = LS.get('bl_mykeys', {}), name = LS.get('bl_mybookings', {})[mid];
+    if (!keys[mid]) return toast('Questa prenotazione non è stata fatta da questo telefono');
+    if (!await confirmBox('Annulla prenotazione', `Vuoi davvero toglierti dalla lista${name ? ` (<b>${esc(name)}</b>)` : ''}?`, 'Sì, annulla')) return;
+    await store.cancelBooking(mid, keys[mid]);
+    delete keys[mid]; LS.set('bl_mykeys', keys);
+    const mine = LS.get('bl_mybookings', {}); delete mine[mid]; LS.set('bl_mybookings', mine);
+    toast('Prenotazione annullata'); render();
+  },
+  async share(t) {
+    const m = S.matches.find(x => x.id === t.dataset.m); if (!m) return;
+    const text = shareText(m);
+    try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e?.name === 'AbortError') return; }
+    const url = 'https://wa.me/?text=' + encodeURIComponent(text);
+    const w = window.open(url, '_blank', 'noopener');
+    if (!w) { try { await navigator.clipboard.writeText(text); toast('Testo copiato: incollalo su WhatsApp'); } catch { location.href = url; } }
+  },
   ntoggle(t) { if (draft) draft[t.dataset.k] = t.checked; },
   gencomment() {
     if (!draft) return;
@@ -672,10 +740,12 @@ const actions = {
 const forms = {
   async book(f) {
     const fd = new FormData(f), name = fd.get('name').trim(), mid = f.dataset.m, pay = fd.get('pay') || 'contanti';
-    await store.book(mid, name, maxTotal(), pay);
+    const secret = await store.book(mid, name, maxList(), pay);
     LS.set('bl_pay', pay);
+    if (secret) { const k = LS.get('bl_mykeys', {}); k[mid] = secret; LS.set('bl_mykeys', k); }
     const mine = LS.get('bl_mybookings', {}); mine[mid] = name; LS.set('bl_mybookings', mine); LS.set('bl_myname', name);
-    toast('Prenotazione fatta! ⚽'); render();
+    const pos = (S.bookings[mid] || []).findIndex(e => norm(e.name) === norm(name));
+    toast(pos >= maxTotal() ? 'Sei in lista d\'attesa ⏳' : 'Prenotazione fatta! ⚽'); render();
   },
   async addplayer(f) {
     const fd = new FormData(f), name = fd.get('name').trim();
@@ -730,7 +800,7 @@ const forms = {
   async settings() {
     const s = sdraft;
     const toNum = o => { for (const k in o) typeof o[k] === 'object' ? toNum(o[k]) : (o[k] = +o[k] || 0); };
-    toNum(s.points); s.minPresence = Math.min(100, Math.max(0, +s.minPresence || 0)); s.booking.maxPerTeam = Math.max(1, +s.booking.maxPerTeam || 9);
+    toNum(s.points); s.booking.maxReserves = Math.max(0, Math.round(+s.booking.maxReserves || 0)); s.minPresence = Math.min(100, Math.max(0, +s.minPresence || 0)); s.booking.maxPerTeam = Math.max(1, +s.booking.maxPerTeam || 9);
     s.booking.closeHours = Math.max(0, +s.booking.closeHours || 0);
     await saveSettingsAndResync(s); sdraft = null; toast('Impostazioni salvate'); render();
   },
@@ -774,11 +844,24 @@ document.addEventListener('change', e => {
   if (t.dataset.d && draft && t.tagName === 'SELECT') { setPath(draft, t.dataset.d, t.value); t.blur(); if (t.dataset.rerender) render(); }
 });
 
+// Quando entra un admin, allinea le partite future ai limiti attuali (posti + lista d'attesa, orari):
+// servono alle regole di sicurezza del database. Una volta per sessione.
+let synced = false;
+async function syncMatchLimits() {
+  if (synced || !S.isAdmin || !S.ready || S.demo || !store) return;
+  synced = true;
+  const want = matchOpts().maxTotal;
+  for (const m of S.matches.filter(x => x.status === 'da_disputare' && +x.maxPlayers !== want)) {
+    try { await store.saveMatch(m, matchOpts()); } catch (e) { console.warn('sync', e); }
+  }
+}
+
 // ------------------------------------------------------------ boot
 render();
 createStore(st => {
   S = { ...S, ...st, settings: mergeSettings(st.settings ?? S.settings) };
   scheduleRender();
+  syncMatchLimits();
 }).then(s => { store = s; }).catch(e => {
   console.error(e);
   view.innerHTML = empty(`Impossibile collegarsi al database.<br><small>${esc(e.message)}</small>`, '⚠️');
