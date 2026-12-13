@@ -381,3 +381,12 @@ html, body { overflow-x: clip; } /* "hidden" impediva all'intestazione di restar
 /* logo */
 .brand .logo { width: auto; height: 44px; object-fit: contain; }
 @media (max-width: 420px) { .brand .logo { height: 38px; } }
+
+/* schede classifiche compatte: tutte e 4 visibili senza scorrere */
+.tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; overflow: visible; }
+.tabs button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; font-size: 12px; line-height: 1.1; min-width: 0; }
+@media (min-width: 640px) { .tabs button { flex-direction: row; justify-content: center; gap: 6px; font-size: 13.5px; padding: 9px 6px; } }
+
+/* storico partite del giocatore: etichetta squadra più piccola e staccata dalla data */
+.hrow > div { line-height: 1.35; }
+.hrow .chip { display: inline-block; font-size: 12px; padding: 2px 6px 1px; margin: 5px 6px 0 0; border-radius: 5px; vertical-align: middle; }
