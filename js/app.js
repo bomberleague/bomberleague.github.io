@@ -720,5 +720,8 @@ createStore(st => {
   view.innerHTML = empty(`Impossibile collegarsi al database.<br><small>${esc(e.message)}</small>`, '⚠️');
 });
 if ('serviceWorker' in navigator && window.top === window && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(e => console.warn('SW', e));
+  // quando arriva una nuova versione dell'app, ricarica una volta da solo
+  let reloaded = !navigator.serviceWorker.controller; // al primo avvio non serve ricaricare
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
 }
