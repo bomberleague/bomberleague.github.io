@@ -37,8 +37,8 @@ export function opensOf(m, openTime = '09:00') {
 export function closesOf(m, closeHours = 0) { return new Date(kickoffOf(m).getTime() - (+closeHours || 0) * 3600e3); }
 
 export const RANK_INFO = {
-  marcatori: { title: 'Marcatori', unit: 'gol', icon: '⚽', headers: ['% Pres', 'Media', 'Manc'], gate: true },
   giocatori: { title: 'Giocatori', unit: 'pt', icon: '👟', headers: ['% Pres', 'V', 'N', 'P', 'Manc'], gate: true },
+  marcatori: { title: 'Marcatori', unit: 'gol', icon: '⚽', headers: ['% Pres', 'Media', 'Manc'], gate: true },
   portieri: { title: 'Portieri', unit: 'pt', icon: '🧤', headers: ['% Pres', 'Sub', 'Media', 'Manc'], gate: true },
   mvp: { title: 'MVP', unit: 'MVP', icon: '⭐', headers: ['Pres'] }
 };

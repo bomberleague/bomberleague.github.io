@@ -14,7 +14,7 @@ const LS = {
 
 let S = { players: [], matches: [], bookings: {}, adjustments: [], albo: [], settings: mergeSettings({}), user: null, isAdmin: false, ready: false, demo: false };
 let store = null;
-const ui = { filter: 'disputate', rank: 'marcatori' };
+const ui = { filter: 'disputate', rank: 'giocatori' };
 let draft = null, sdraft = null, ndraft = null, pending = false;
 
 // ------------------------------------------------------------ helpers
