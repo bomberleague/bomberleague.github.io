@@ -2,7 +2,7 @@ name: Notifiche Bomber League
 
 on:
   schedule:
-    - cron: '*/10 * * * *'   # ogni 10 minuti (GitHub può ritardare di qualche minuto)
+    - cron: '*/5 * * * *'    # ogni 5 minuti (minimo di GitHub); dentro controlla ogni minuto
   workflow_dispatch:          # pulsante "Run workflow" per un invio immediato
 
 concurrency: notifiche
@@ -10,7 +10,7 @@ concurrency: notifiche
 jobs:
   invia:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     env:
       TZ: Europe/Rome
     steps:
