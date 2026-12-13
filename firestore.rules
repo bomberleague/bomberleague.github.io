@@ -23,7 +23,7 @@ service cloud.firestore {
 
     function validLast(list) {
       let e = list[list.size() - 1];
-      return e.keys().hasOnly(['name', 'ts', 'pay']) && e.name is string
+      return e.keys().hasOnly(['name', 'ts', 'pay', 'h']) && e.name is string
         && e.name.size() >= 2 && e.name.size() <= 30 && e.ts is number;
     }
 
@@ -39,12 +39,20 @@ service cloud.firestore {
         && request.resource.data.list.size() == 1
         && validLast(request.resource.data.list)
         && bookingOpen(matchId);
-      allow update: if request.resource.data.keys().hasOnly(['list'])
+      // aggiunta in fondo (squadra o lista d'attesa)
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['list'])
         && request.resource.data.list.size() == resource.data.list.size() + 1
         && request.resource.data.list.size() <= matchData(matchId).maxPlayers
         && request.resource.data.list.hasAll(resource.data.list)
         && validLast(request.resource.data.list)
         && bookingOpen(matchId);
+      // annullamento della PROPRIA prenotazione: serve la chiave segreta, di cui la prenotazione conserva l'impronta
+      allow update: if request.resource.data.keys().hasOnly(['list', 'cancelKey', 'cancelIdx'])
+        && request.resource.data.cancelKey is string && request.resource.data.cancelIdx is int
+        && request.resource.data.cancelIdx < resource.data.list.size()
+        && resource.data.list[request.resource.data.cancelIdx].get('h', '') == hashing.sha256(request.resource.data.cancelKey).toHexString().lower()
+        && request.resource.data.list == resource.data.list.removeAll([resource.data.list[request.resource.data.cancelIdx]])
+        && matchData(matchId).status == 'da_disputare' && request.time < matchData(matchId).kickoff;
     }
 
     // Collega un dispositivo a una prenotazione (per il promemoria PayPal). Non leggibile dal pubblico.
