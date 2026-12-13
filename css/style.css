@@ -405,3 +405,7 @@ html, body { overflow-x: clip; } /* "hidden" impediva all'intestazione di restar
 .rank-note b { color: var(--ink); }
 .rank.marcatori td, .rank.marcatori th { padding-left: 3px; padding-right: 3px; }
 .rank.marcatori .pos { width: 44px; }
+
+.rank.giocatori td, .rank.giocatori th { padding-left: 2px; padding-right: 2px; }
+.rank.giocatori .pos { width: 44px; }
+@media (max-width: 420px) { .rank.giocatori { font-size: 13px; } .rank.giocatori td.l { max-width: 104px; } .rank.giocatori td.val { font-size: 19px; } }
