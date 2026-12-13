@@ -403,13 +403,13 @@ html, body { overflow-x: clip; } /* "hidden" impediva all'intestazione di restar
 .tr.up { color: #22c55e; } .tr.down { color: #ef4444; } .tr.eq { color: #fff; font-size: 12px; }
 .rank-note { font-size: 13px; line-height: 1.5; color: var(--muted); }
 .rank-note b { color: var(--ink); }
-.rank.marcatori td, .rank.marcatori th { padding-left: 3px; padding-right: 3px; }
-.rank.marcatori .pos { width: 44px; }
+.rank.r-marcatori td, .rank.r-marcatori th { padding-left: 3px; padding-right: 3px; }
+.rank.r-marcatori .pos { width: 44px; }
 
-.rank.giocatori td, .rank.giocatori th { padding-left: 2px; padding-right: 2px; }
-.rank.giocatori .pos { width: 44px; }
-@media (max-width: 420px) { .rank.giocatori { font-size: 13px; } .rank.giocatori td.l { max-width: 104px; } .rank.giocatori td.val { font-size: 19px; } }
+.rank.r-giocatori td, .rank.r-giocatori th { padding-left: 2px; padding-right: 2px; }
+.rank.r-giocatori .pos { width: 44px; }
+@media (max-width: 420px) { .rank.r-giocatori { font-size: 13px; } .rank.r-giocatori td.l { max-width: 104px; } .rank.r-giocatori td.val { font-size: 19px; } }
 
-.rank.portieri td, .rank.portieri th { padding-left: 2px; padding-right: 2px; }
-.rank.portieri .pos { width: 44px; }
-@media (max-width: 420px) { .rank.portieri { font-size: 12.5px; } .rank.portieri th { font-size: 9.5px; } .rank.portieri td.l { max-width: 96px; } .rank.portieri td.val { font-size: 18px; } }
+.rank.r-portieri td, .rank.r-portieri th { padding-left: 2px; padding-right: 2px; }
+.rank.r-portieri .pos { width: 44px; }
+@media (max-width: 420px) { .rank.r-portieri { font-size: 12.5px; } .rank.r-portieri th { font-size: 9.5px; } .rank.r-portieri td.l { max-width: 96px; } .rank.r-portieri td.val { font-size: 18px; } }
