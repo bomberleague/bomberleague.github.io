@@ -37,7 +37,7 @@ export function opensOf(m, openTime = '09:00') {
 export function closesOf(m, closeHours = 0) { return new Date(kickoffOf(m).getTime() - (+closeHours || 0) * 3600e3); }
 
 export const RANK_INFO = {
-  giocatori: { title: 'Giocatori', unit: 'pt', icon: '👟', headers: ['% Pres', 'V', 'N', 'P', 'Manc'], gate: true },
+  giocatori: { title: 'Giocatori', unit: 'pt', icon: '👟', headers: ['PG', '% Pres', 'Manc', 'V', 'N', 'P', 'Media'], gate: true, valInCols: true, needIdx: 2, valIdx: 6, trend: true },
   marcatori: { title: 'Marcatori', unit: 'gol', icon: '⚽', headers: ['PG', '% Pres', 'Manc', 'GOL', 'Media'], gate: true, valInCols: true, needIdx: 2, valIdx: 3, trend: true },
   portieri: { title: 'Portieri', unit: 'pt', icon: '🧤', headers: ['% Pres', 'Sub', 'Media', 'Manc'], gate: true },
   mvp: { title: 'MVP', unit: 'MVP', icon: '⭐', headers: ['Pres'] }
@@ -131,9 +131,11 @@ export function computeRankings(state, season, settings) {
 
     a = adjFor('giocatori', id);
     const g = P.giocatori;
-    if (s.pres || a) out.giocatori.push({ ...base, adj: a,
-      val: s.v * num(g.win) + s.n * num(g.draw) + s.p * num(g.loss) + s.gol * num(g.goal) + s.mvp * num(g.mvp) + a,
-      tie: s.v * 1000 - s.pres, cols: [pct(s.pres), s.v, s.n, s.p] });
+    // Media punti = (vittorie × 3 + pareggi × 1 [+ bonus]) ÷ partite giocate
+    const pts = s.v * num(g.win) + s.n * num(g.draw) + s.p * num(g.loss) + s.gol * num(g.goal) + s.mvp * num(g.mvp) + a;
+    const media = s.pres ? Math.round(pts / s.pres * 100) / 100 : 0;
+    if (s.pres || a) out.giocatori.push({ ...base, adj: a, val: media, pts,
+      tie: s.pres * 1000 + s.v, cols: [s.pres, pct(s.pres)], after: [s.v, s.n, s.p, media.toFixed(2)] });
 
     a = adjFor('portieri', id);
     const k = s.gk, q = P.portieri;
@@ -159,7 +161,8 @@ export function computeRankings(state, season, settings) {
       r.need = gate ? needed(r.pres) : 0;
       r.ok = r.need === 0;
       if (RANK_INFO[k].gate) r.cols.push(!gate || r.ok ? '✓' : (r.need === Infinity ? '—' : r.need));
-      if (RANK_INFO[k].valInCols) r.cols.push(r.val, r.media); // marcatori: PG, %Pres, Manc, GOL, Media
+      if (r.after) r.cols.push(...r.after); // giocatori: PG, %Pres, Manc, V, N, P, Media
+      else if (RANK_INFO[k].valInCols) r.cols.push(r.val, r.media); // marcatori: PG, %Pres, Manc, GOL, Media
     });
     const sorter = (x, y) => y.val - x.val || y.tie - x.tie || x.name.localeCompare(y.name);
     const inR = out[k].filter(r => r.ok).sort(sorter);

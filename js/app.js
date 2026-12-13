@@ -240,14 +240,22 @@ function viewClassifiche() {
         ${info.valInCols ? '' : `<td class="val">${r.val}</td>`}${r.cols.map((c, i) => cell(r, c, i)).join('')}</tr>`;
   const inR = rows.filter(r => r.ok), outR = rows.filter(r => !r.ok);
   const t = +S.settings.minPresence || 0, minPres = Math.ceil(t * played.length / 100);
+  const legend = prevPos ? '<br><span class="tr up">▲</span> salito · <span class="tr eq">=</span> stabile · <span class="tr down">▼</span> sceso, rispetto alla giornata precedente.' : '';
+  const gate = `<b>Sbarramento:</b> entra in classifica chi ha giocato almeno il <b>${t}%</b> delle partite disputate
+      ${played.length ? `(oggi almeno <b>${minPres} su ${played.length}</b>)` : ''}. <b>Manc</b> = partite ancora da giocare, di fila, per entrare.`;
+  const Pg = S.settings.points.giocatori;
+  const extra = [+Pg.loss ? `sconfitta ${Pg.loss}` : '', +Pg.goal ? `${Pg.goal} per ogni gol` : '', +Pg.mvp ? `${Pg.mvp} per ogni MVP` : ''].filter(Boolean).join(', ');
   const note = ui.rank === 'marcatori' ? `<div class="card rank-note small">
       <b>Come si calcola</b><br>
       <b>GOL</b> = gol segnati${+S.settings.points.marcatori.goal !== 1 ? ` × ${S.settings.points.marcatori.goal}` : ''} (più eventuali bonus/malus degli admin, indicati accanto al nome) ·
       <b>Media</b> = gol fatti ÷ partite giocate (PG) · <b>% Pres</b> = partite giocate ÷ partite disputate.<br>
-      A parità di gol è davanti chi ha giocato meno partite.<br>
-      <b>Sbarramento:</b> entra in classifica chi ha giocato almeno il <b>${t}%</b> delle partite disputate
-      ${played.length ? `(oggi almeno <b>${minPres} su ${played.length}</b>)` : ''}. <b>Manc</b> = partite ancora da giocare, di fila, per entrare.
-      ${prevPos ? '<br><span class="tr up">▲</span> salito · <span class="tr eq">=</span> stabile · <span class="tr down">▼</span> sceso, rispetto alla giornata precedente.' : ''}</div>` : '';
+      A parità di gol è davanti chi ha giocato meno partite.<br>${gate}${legend}</div>`
+    : ui.rank === 'giocatori' ? `<div class="card rank-note small">
+      <b>Come si calcola</b><br>
+      <b>Media punti</b> = (<b>${Pg.win}</b> punti per ogni vittoria + <b>${Pg.draw}</b> per ogni pareggio${extra ? ' + ' + extra : ''}) ÷ partite giocate (PG).
+      Eventuali bonus/malus degli admin (indicati accanto al nome) si sommano ai punti prima della divisione.<br>
+      La classifica è ordinata per media punti; a parità è davanti chi ha giocato più partite, poi chi ha più vittorie.<br>
+      <b>V</b> vinte · <b>N</b> nulle (pareggi) · <b>P</b> perse · <b>% Pres</b> = partite giocate ÷ partite disputate.<br>${gate}${legend}</div>` : '';
   return `<div class="toolbar"><h1 class="page-title">Classifiche</h1></div>
     <div class="tabs">${Object.entries(RANK_INFO).map(([k, v]) => `<button class="${ui.rank === k ? 'on' : ''}" data-act="rank" data-v="${k}">${v.icon} ${v.title}</button>`).join('')}</div>
     <div class="card table-card">
