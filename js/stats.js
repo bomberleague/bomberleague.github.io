@@ -105,7 +105,8 @@ export function computePlayerStats(state, season) {
 }
 
 function rankRows(rows) {
-  rows.forEach((r, i) => { r.pos = i > 0 && rows[i - 1].val === r.val ? rows[i - 1].pos : i + 1; });
+  // stessa posizione solo a parità completa (valore e criterio di spareggio)
+  rows.forEach((r, i) => { const q = rows[i - 1]; r.pos = q && q.val === r.val && q.tie === r.tie ? q.pos : i + 1; });
   return rows;
 }
 

@@ -623,7 +623,9 @@ const actions = {
     if (r.ok.trim().toUpperCase() !== 'AZZERA') return toast('Conferma non valida: nulla è stato cancellato');
     if (!r.next.trim() || r.next.trim() === cur) return toast('Scegli un nome diverso per la nuova stagione');
     const R = computeRankings(S, cur, S.settings), sections = {};
-    for (const k of Object.keys(RANK_INFO)) sections[k] = R[k].filter(x => x.ok).map(x => `${x.pos}. ${pNum(x.id) ? pNum(x.id) + ' ' : ''}${x.name} — ${x.val} ${RANK_INFO[k].unit}`);
+    const what = (k, x) => k === 'giocatori' || k === 'portieri' ? `media ${(+x.val).toFixed(2)} (${x.cols[0]} PG)`
+      : k === 'marcatori' ? `${x.val} gol (${x.cols[0]} PG)` : `${x.val} MVP`;
+    for (const k of Object.keys(RANK_INFO)) sections[k] = R[k].filter(x => x.ok).map(x => `${x.pos}. ${pNum(x.id) ? pNum(x.id) + ' ' : ''}${x.name} — ${what(k, x)}`);
     const matches = S.matches.filter(m => m.season === cur && m.status === 'disputata').length;
     await store.archiveSeason({ season: cur, archivedAt: Date.now(), matches, sections }, r.next.trim());
     LS.set('bl_mybookings', {}); sdraft = null; ui.filter = 'disputate';
