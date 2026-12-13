@@ -390,3 +390,9 @@ html, body { overflow-x: clip; } /* "hidden" impediva all'intestazione di restar
 /* storico partite del giocatore: etichetta squadra più piccola e staccata dalla data */
 .hrow > div { line-height: 1.35; }
 .hrow .chip { display: inline-block; font-size: 12px; padding: 2px 6px 1px; margin: 5px 6px 0 0; border-radius: 5px; vertical-align: middle; }
+
+/* commento partita */
+.commento p { white-space: pre-line; margin: 0; line-height: 1.55; font-size: 15px; }
+.commento p::first-line { font-family: var(--display); font-size: 22px; letter-spacing: .5px; color: var(--gold2); }
+.commento-box { display: flex; flex-direction: column; gap: 10px; }
+.row-btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
