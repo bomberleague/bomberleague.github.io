@@ -1,4 +1,5 @@
 import { createStore, kickoffOf, opensOf, closesOf } from './store.js';
+import { generaCommento } from './commento.js';
 import { NOTIFY_TYPES, compose, matchVars, render as renderTpl, paypalLink } from './notify.js';
 import { mergeSettings, computePlayerStats, computeRankings, matchScore, RANK_INFO, criteriaText } from './stats.js';
 
@@ -186,6 +187,7 @@ function viewPartita(id) {
       ${m.notes ? `<p class="notes">${esc(m.notes)}</p>` : ''}
     </div>
     <div class="teams">${teamCol(m, 'white')}${teamCol(m, 'blue')}</div>
+    ${played && m.commento ? `<section class="card commento"><h3 class="sec">🎙️ Il commento</h3><p>${esc(m.commento)}</p></section>` : ''}
     ${m.status === 'da_disputare' ? `<section class="card">
       <h3 class="sec">Prenotazioni <span class="count">${list.length}/${max}</span></h3>
       <div class="progress"><i style="width:${Math.min(100, list.length / max * 100)}%"></i></div>
@@ -374,6 +376,11 @@ function viewAdminPartita(id) {
         <button type="button" class="w ${sd === 'white' ? 'on' : ''}" data-act="assign" data-id="${p.id}" data-s="white">BIA</button>
         <button type="button" class="b ${sd === 'blue' ? 'on' : ''}" data-act="assign" data-id="${p.id}" data-s="blue">BLU</button></span></div>`; }).join('') || '<p class="muted">Aggiungi prima dei giocatori.</p>'}</div></div>
     <div class="teams">${teamBox('white')}${teamBox('blue')}</div>
+    ${played ? `<div class="card commento-box"><h3 class="sec">🎙️ Commento della partita</h3>
+      <textarea data-d="commento" rows="6" maxlength="2000" placeholder="Premi il pulsante per far scrivere il commento al telecronista della Bomber League">${esc(d.commento || '')}</textarea>
+      <div class="row-btns"><button type="button" class="btn btn-gold" data-act="gencomment">🎙️ ${d.commento ? 'Genera un altro commento' : 'Genera commento'}</button>
+      ${d.commento ? '<button type="button" class="btn ghost sm" data-act="delcomment">Cancella</button>' : ''}</div>
+      <p class="muted small">Puoi modificare il testo a mano prima di salvare. Ogni clic genera un commento diverso.</p></div>` : ''}
     <div class="card notify-opts"><h3 class="sec">📣 Notifiche al salvataggio</h3>
       <label class="check"><input type="checkbox" data-act="ntoggle" data-k="_nForm" ${d._nForm ? 'checked' : ''} ${S.settings.notify?.formazioni?.on === false ? 'disabled' : ''}> Invia formazioni squadre</label>
       <label class="check"><input type="checkbox" data-act="ntoggle" data-k="_nUpd" ${d._nUpd ? 'checked' : ''} ${S.settings.notify?.aggiornamento?.on === false ? 'disabled' : ''}> Invia aggiornamento partita</label>
@@ -576,6 +583,14 @@ const actions = {
     toast(`Stagione ${cur} nell'albo d'oro 🏆 · Benvenuta stagione ${r.next.trim()}!`); location.hash = '#/albo';
   },
   ntoggle(t) { if (draft) draft[t.dataset.k] = t.checked; },
+  gencomment() {
+    if (!draft) return;
+    const { w, b } = matchScore(draft);
+    if (!w && !b && !Object.keys({ ...draft.white.goals, ...draft.blue.goals }).length && !draft.white.mvp && !draft.blue.mvp)
+      toast('Suggerimento: inserisci prima gol e MVP per un commento più ricco');
+    draft.commento = generaCommento(draft, S.players); render();
+  },
+  delcomment() { if (draft) { draft.commento = ''; render(); } },
   ins(t) { // inserisce un segnaposto nel messaggio
     const ta = view.querySelector(`textarea[data-n="notify.${t.dataset.k}.body"]`); if (!ta) return;
     const p = ta.selectionStart ?? ta.value.length;

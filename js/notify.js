@@ -9,7 +9,7 @@ export const NOTIFY_TYPES = {
   chiusura: { label: 'Chiusura prenotazioni', icon: '🔒', when: 'Automatica, quando la lista è completa o alla chiusura delle prenotazioni.', vars: ['giorno', 'data', 'ora', 'prenotati', 'posti'] },
   formazioni: { label: 'Formazione squadre', icon: '👕', when: 'Manuale: dagli admin, salvando la partita con "Invia formazioni".', vars: ['giorno', 'data', 'ora', 'bianchi', 'blu'] },
   paypal: { label: 'Promemoria quota PayPal', icon: '💶', when: 'Automatica, il giorno della partita all\'orario scelto, solo a chi si è prenotato scegliendo PayPal.', vars: ['nome', 'quota', 'link', 'giorno', 'data', 'ora'] },
-  aggiornamento: { label: 'Aggiornamento partite', icon: '📣', when: 'Manuale: dagli admin, salvando la partita con "Invia aggiornamento".', vars: ['giorno', 'data', 'ora', 'risultato', 'note'] }
+  aggiornamento: { label: 'Aggiornamento partite', icon: '📣', when: 'Manuale: dagli admin, salvando la partita con "Invia aggiornamento".', vars: ['giorno', 'data', 'ora', 'risultato', 'commento', 'note'] }
 };
 
 export function paypalLink(settings) {
@@ -40,7 +40,7 @@ export function matchVars(m, ctx) {
     posti: Math.max(0, max - list.length), prenotati: list.length,
     bianchi: team(m.white), blu: team(m.blue),
     risultato: m.status === 'disputata' ? `Risultato: BIANCHI ${w} – ${b} BLU` : 'Partita da disputare',
-    note: m.notes || '', quota: ctx.settings.fieldFee || '', link: paypalLink(ctx.settings), nome: ctx.nome || ''
+    note: m.notes || '', commento: m.commento || '', quota: ctx.settings.fieldFee || '', link: paypalLink(ctx.settings), nome: ctx.nome || ''
   };
 }
 
