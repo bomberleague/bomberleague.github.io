@@ -396,3 +396,12 @@ html, body { overflow-x: clip; } /* "hidden" impediva all'intestazione di restar
 .commento p::first-line { font-family: var(--display); font-size: 22px; letter-spacing: .5px; color: var(--gold2); }
 .commento-box { display: flex; flex-direction: column; gap: 10px; }
 .row-btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+/* andamento posizione */
+.rank .pos { white-space: nowrap; }
+.tr { font-style: normal; font-size: 10px; margin-left: 3px; vertical-align: middle; font-weight: 900; }
+.tr.up { color: #22c55e; } .tr.down { color: #ef4444; } .tr.eq { color: #fff; font-size: 12px; }
+.rank-note { font-size: 13px; line-height: 1.5; color: var(--muted); }
+.rank-note b { color: var(--ink); }
+.rank.marcatori td, .rank.marcatori th { padding-left: 3px; padding-right: 3px; }
+.rank.marcatori .pos { width: 44px; }
