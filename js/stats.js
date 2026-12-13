@@ -40,7 +40,7 @@ export const RANK_INFO = {
   giocatori: { title: 'Giocatori', unit: 'pt', icon: '👟', headers: ['PG', '% Pres', 'Manc', 'V', 'N', 'P', 'Media'], gate: true, valInCols: true, needIdx: 2, valIdx: 6, trend: true },
   marcatori: { title: 'Marcatori', unit: 'gol', icon: '⚽', headers: ['PG', '% Pres', 'Manc', 'GOL', 'Media'], gate: true, valInCols: true, needIdx: 2, valIdx: 3, trend: true },
   portieri: { title: 'Portieri', unit: 'pt', icon: '🧤', headers: ['PG', '% Pres', 'Manc', 'V', 'N', 'P', 'GS', 'Media'], gate: true, valInCols: true, needIdx: 2, valIdx: 7, trend: true },
-  mvp: { title: 'MVP', unit: 'MVP', icon: '⭐', headers: ['Pres'] }
+  mvp: { title: 'MVP', unit: 'MVP', icon: '⭐', headers: ['PG', 'MVP'], valInCols: true, valIdx: 1, trend: true }
 };
 
 export function mergeSettings(s) {
@@ -146,8 +146,8 @@ export function computeRankings(state, season, settings) {
       tie: k.pres * 1000 - k.subiti, cols: [k.pres, pct(k.pres)], after: [k.v, k.n, k.p, k.subiti, gmedia.toFixed(2)] });
 
     a = adjFor('mvp', id);
-    if (s.mvp || a) out.mvp.push({ ...base, adj: a, val: s.mvp * num(P.mvp.mvp) + a, tie: -s.pres,
-      cols: [s.pres] });
+    const mv = s.mvp * num(P.mvp.mvp) + a;
+    if (s.mvp || a) out.mvp.push({ ...base, adj: a, val: mv, tie: -s.pres, cols: [s.pres], after: [mv] });
   }
   // Sbarramento: in classifica solo chi ha almeno minPresence% delle partite disputate.
   // "Manc" = partite ancora da giocare (tutte di fila) per entrare, sapendo che ogni giovedì le disputate aumentano di 1:

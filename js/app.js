@@ -263,11 +263,14 @@ function viewClassifiche() {
       − <b>${+Pk.conceded === 1 ? '' : Pk.conceded + ' × '}</b>gol subiti) ÷ partite giocate in porta (PG). Può anche essere negativa.
       Eventuali bonus/malus degli admin (indicati accanto al nome) si sommano prima della divisione.<br>
       La classifica è ordinata per media punti; a parità è davanti chi ha giocato più partite, poi chi ha subito meno gol.<br>
-      Contano solo le partite giocate <b>in porta</b>. <b>V</b> vinte · <b>N</b> nulle · <b>P</b> perse · <b>GS</b> gol subiti · <b>% Pres</b> = partite in porta ÷ partite disputate.<br>${gate}${legend}</div>` : '';
+      Contano solo le partite giocate <b>in porta</b>. <b>V</b> vinte · <b>N</b> nulle · <b>P</b> perse · <b>GS</b> gol subiti · <b>% Pres</b> = partite in porta ÷ partite disputate.<br>${gate}${legend}</div>`
+    : ui.rank === 'mvp' ? `<div class="card rank-note small">
+      <b>MVP</b> = premi di migliore in campo ricevuti (uno per squadra a partita), più eventuali bonus/malus degli admin.
+      A parità è davanti chi ha giocato meno partite (PG). Nessuno sbarramento.${legend}</div>` : '';
   return `<div class="toolbar"><h1 class="page-title">Classifiche</h1></div>
     <div class="tabs">${Object.entries(RANK_INFO).map(([k, v]) => `<button class="${ui.rank === k ? 'on' : ''}" data-act="rank" data-v="${k}">${v.icon} ${v.title}</button>`).join('')}</div>
     <div class="card table-card">
-      ${rows.length ? `<table class="rank ${ui.rank}"><thead><tr><th>#</th><th class="l">Giocatore</th>${info.valInCols ? '' : `<th>${info.unit === 'pt' ? 'Pt' : 'MVP'}</th>`}${info.headers.map(h => `<th>${h}</th>`).join('')}</tr></thead>
+      ${rows.length ? `<table class="rank r-${ui.rank}"><thead><tr><th>#</th><th class="l">Giocatore</th>${info.valInCols ? '' : `<th>${info.unit === 'pt' ? 'Pt' : 'MVP'}</th>`}${info.headers.map(h => `<th>${h}</th>`).join('')}</tr></thead>
       <tbody>${inR.map(row).join('')}
       ${outR.length ? `<tr class="gate-row"><td colspan="${ncol}">Sotto lo sbarramento del ${t}% di presenze · Manc = partite da giocare per entrare</td></tr>${outR.map(row).join('')}` : ''}</tbody></table>`
         : empty('Nessun dato per questa classifica.', info.icon)}
