@@ -340,6 +340,38 @@ function viewGiocatori() {
         <div class="pr-stats"><span><b>${s.pres || 0}</b>pres</span><span><b>${s.gol || 0}</b>gol</span><span><b>${s.mvp || 0}</b>mvp</span></div></a>`; }).join('') || empty('Nessun giocatore inserito.', '👥')}</div>`;
 }
 
+// foto giocatore: scaricata solo qui, tenuta in memoria per versione
+const photoCache = new Map();
+function photoBox(p) {
+  const key = p.id + ':' + p.photo, src = photoCache.get(key);
+  if (src === undefined) {
+    photoCache.set(key, null);
+    store.getPhoto(p.id).then(d => { photoCache.set(key, d || ''); const el = document.getElementById('pphoto-' + p.id); if (el && d) el.outerHTML = photoBox(p); })
+      .catch(() => photoCache.delete(key));
+  }
+  const n = esc(pNum(p.id));
+  return src ? `<div class="pphoto" id="pphoto-${p.id}"><img src="${src}" alt="${esc(p.name)}">${n ? `<span class="pnum">${n}</span>` : ''}</div>`
+    : `<div class="avatar xl shirtnum" id="pphoto-${p.id}">${n || '–'}</div>`;
+}
+// ritaglio quadrato al centro, 360×360, JPEG: ~20-40 KB
+function resizePhoto(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const S2 = 360, c = document.createElement('canvas'); c.width = c.height = S2;
+      const m = Math.min(img.naturalWidth, img.naturalHeight);
+      const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+      x.drawImage(img, (img.naturalWidth - m) / 2, (img.naturalHeight - m) / 2, m, m, 0, 0, S2, S2);
+      URL.revokeObjectURL(url);
+      let q = 0.82, d = c.toDataURL('image/jpeg', q);
+      while (d.length > 200000 && q > 0.4) { q -= 0.12; d = c.toDataURL('image/jpeg', q); }
+      res(d);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('IMG')); };
+    img.src = url;
+  });
+}
+
 function viewGiocatore(id) {
   const p = S.players.find(x => x.id === id);
   const sea = season();
@@ -348,7 +380,7 @@ function viewGiocatore(id) {
   const tile = (v, l) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
   const hist = [...st.history].sort((a, b) => byDesc(a.match, b.match));
   return `<a class="back" href="#/giocatori">‹ Giocatori</a>
-    <div class="card phead"><div class="avatar xl shirtnum">${esc(pNum(id)) || '–'}</div>
+    <div class="card phead">${p?.photo ? photoBox(p) : `<div class="avatar xl shirtnum">${esc(pNum(id)) || '–'}</div>`}
       <div><h1 class="page-title nm">${esc(p?.name || 'Giocatore eliminato')}</h1>${p?.role === 'portiere' ? '<span class="badge soon">🧤 Portiere</span>' : '<span class="badge off">Giocatore svincolato</span>'}</div></div>
     <div class="tiles">
       ${tile(st.pres, 'Presenze')}${tile(st.gol, 'Gol')}${tile(st.pres ? (st.gol / st.pres).toFixed(2) : '0', 'Media gol')}${tile(st.mvp, 'MVP')}
@@ -398,7 +430,7 @@ function viewAdminGiocatori() {
     <form class="card row-form" data-form="addplayer"><span class="numin">${numField('')}</span><input name="name" placeholder="Nome giocatore" maxlength="30" required>
       <select name="role" class="sel"><option value="giocatore">Giocatore</option><option value="portiere">Portiere</option></select>
       <button class="btn btn-gold">Aggiungi</button></form>
-    <div class="card"><ul class="plist">${list.map(p => `<li><span>${num(p.id)}<b>${esc(p.name)}</b> ${p.role === 'portiere' ? '🧤' : ''}</span>
+    <div class="card"><ul class="plist">${list.map(p => `<li><span>${num(p.id)}<b>${esc(p.name)}</b> ${p.role === 'portiere' ? '🧤' : ''}${p.photo ? ' 📷' : ''}</span>
       <span><button class="btn ghost sm" data-act="editplayer" data-id="${p.id}">✏️</button>
       <button class="btn ghost sm" data-act="delplayer" data-id="${p.id}">🗑</button></span></li>`).join('') || '<li class="muted">Nessun giocatore</li>'}</ul></div>`;
 }
@@ -634,10 +666,19 @@ const actions = {
   async editplayer(t) {
     const p = S.players.find(x => x.id === t.dataset.id); if (!p) return;
     const r = await modal({ title: 'Modifica giocatore', ok: 'Salva', html: `<label>Numero di maglia${numField(p.number)}</label><label>Nome<input name="name" value="${esc(p.name)}" maxlength="30" required></label>
-      <label>Ruolo<select name="role" class="sel"><option value="giocatore">Giocatore</option><option value="portiere" ${p.role === 'portiere' ? 'selected' : ''}>Portiere</option></select></label>` });
+      <label>Ruolo<select name="role" class="sel"><option value="giocatore">Giocatore</option><option value="portiere" ${p.role === 'portiere' ? 'selected' : ''}>Portiere</option></select></label>
+      <label>Foto${p.photo ? ' <small class="muted">(già presente: scegline un\'altra per sostituirla)</small>' : ''}<input type="file" name="photo" accept="image/*" class="file"></label>
+      ${p.photo ? '<label class="check"><input type="checkbox" name="nophoto" value="1"> Rimuovi la foto</label>' : ''}
+      <p class="muted small">La foto si vede solo nella scheda statistiche del giocatore.</p>` });
     if (!r?.name?.trim()) return;
     const n = parseNum(r.number); if (n === null) return toast('Numero di maglia non valido (0–99)');
-    await store.savePlayer({ id: p.id, name: r.name.trim(), role: r.role, number: n }); toast('Giocatore aggiornato');
+    await store.savePlayer({ id: p.id, name: r.name.trim(), role: r.role, number: n });
+    const f = r.photo instanceof File && r.photo.size ? r.photo : null;
+    try {
+      if (f) { toast('Carico la foto…'); await store.setPhoto(p.id, await resizePhoto(f)); toast('Giocatore e foto aggiornati'); }
+      else if (r.nophoto) { await store.setPhoto(p.id, null); toast('Foto rimossa'); }
+      else toast('Giocatore aggiornato');
+    } catch { toast('Non riesco a leggere questa immagine: prova con un\'altra foto'); }
   },
   async delplayer(t) {
     const p = S.players.find(x => x.id === t.dataset.id);

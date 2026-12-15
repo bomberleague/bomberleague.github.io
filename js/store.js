@@ -82,7 +82,16 @@ async function firebaseStore(onChange) {
       if (id) { await fs.setDoc(fs.doc(db, 'players', id), d, { merge: true }); return id; }
       return (await fs.addDoc(fs.collection(db, 'players'), { ...d, createdAt: Date.now() })).id;
     },
-    deletePlayer: id => fs.deleteDoc(fs.doc(db, 'players', id)),
+    async deletePlayer(id) {
+      await fs.deleteDoc(fs.doc(db, 'players', id));
+      try { await fs.deleteDoc(fs.doc(db, 'photos', id)); } catch { /* nessuna foto */ }
+    },
+    // foto in una raccolta a parte: si scarica solo quando si apre la scheda del giocatore
+    async getPhoto(id) { const d = await fs.getDoc(fs.doc(db, 'photos', id)); return d.exists() ? d.data().data : null; },
+    async setPhoto(id, data) {
+      if (data) { const v = Date.now(); await fs.setDoc(fs.doc(db, 'photos', id), { data, updatedAt: v }); await fs.setDoc(fs.doc(db, 'players', id), { photo: v }, { merge: true }); }
+      else { await fs.deleteDoc(fs.doc(db, 'photos', id)); await fs.setDoc(fs.doc(db, 'players', id), { photo: fs.deleteField() }, { merge: true }); }
+    },
     async saveMatch(m, { openTime, maxTotal, closeHours }) {
       const { id, ...d0 } = clean(m);
       const d = { ...d0, maxPlayers: maxTotal, updatedAt: Date.now(),
@@ -180,7 +189,13 @@ function demoStore(onChange) {
       i >= 0 ? (data.players[i] = { ...data.players[i], ...clean(p) }) : data.players.push({ ...clean(p), id, createdAt: Date.now() });
       return ok(id);
     },
-    async deletePlayer(id) { data.players = data.players.filter(p => p.id !== id); ok(); },
+    async deletePlayer(id) { data.players = data.players.filter(p => p.id !== id); if (data.photos) delete data.photos[id]; ok(); },
+    async getPhoto(id) { return data.photos?.[id] || null; },
+    async setPhoto(id, img) {
+      data.photos ??= {}; const pl = data.players.find(x => x.id === id);
+      if (img) { data.photos[id] = img; if (pl) pl.photo = Date.now(); } else { delete data.photos[id]; if (pl) delete pl.photo; }
+      ok();
+    },
     async saveMatch(m) {
       const id = m.id || uid(); const i = data.matches.findIndex(x => x.id === id);
       const d = { ...clean(m), id };
