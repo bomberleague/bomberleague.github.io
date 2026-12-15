@@ -40,7 +40,7 @@ async function firebaseStore(onChange) {
   const auth = au.getAuth(app);
   const admins = ADMIN_EMAILS.map(e => e.trim().toLowerCase());
 
-  const st = { players: [], matches: [], bookings: {}, adjustments: [], albo: [], notifications: [], settings: {}, user: null, isAdmin: false, ready: false, demo: false };
+  const st = { players: [], matches: [], bookings: {}, adjustments: [], albo: [], cassa: [], notifications: [], settings: {}, user: null, isAdmin: false, ready: false, demo: false };
   const loaded = new Set(), need = ['players', 'matches', 'bookings', 'adjustments', 'albo', 'settings'];
   const emit = (key, patch) => {
     Object.assign(st, patch); if (key) loaded.add(key);
@@ -50,7 +50,7 @@ async function firebaseStore(onChange) {
   const onErr = key => e => { console.error(key, e); emit(key, {}); };
   const coll = name => fs.onSnapshot(fs.collection(db, name),
     s => emit(name, { [name]: s.docs.map(d => ({ id: d.id, ...d.data() })) }), onErr(name));
-  ['players', 'matches', 'adjustments', 'albo', 'notifications'].forEach(coll);
+  ['players', 'matches', 'adjustments', 'albo', 'cassa', 'notifications'].forEach(coll);
   fs.onSnapshot(fs.collection(db, 'bookings'), s => {
     const b = {}; s.docs.forEach(d => { b[d.id] = d.data().list || []; }); emit('bookings', { bookings: b });
   }, onErr('bookings'));
@@ -138,6 +138,13 @@ async function firebaseStore(onChange) {
     },
     saveAdjustment: a => fs.addDoc(fs.collection(db, 'adjustments'), { ...clean(a), createdAt: Date.now() }),
     deleteAdjustment: id => fs.deleteDoc(fs.doc(db, 'adjustments', id)),
+    // Fondo cassa: movimenti { date: 'AAAA-MM-GG', amount: +entrata / -uscita, note }
+    async saveCassa(m) {
+      const { id, ...d } = clean(m);
+      if (id) return fs.setDoc(fs.doc(db, 'cassa', id), { ...d, updatedAt: Date.now() }, { merge: true });
+      return fs.addDoc(fs.collection(db, 'cassa'), { ...d, createdAt: Date.now() });
+    },
+    deleteCassa: id => fs.deleteDoc(fs.doc(db, 'cassa', id)),
     saveSettings: s => fs.setDoc(fs.doc(db, 'config', 'settings'), clean(s)),
     // Fine stagione: salva l'albo d'oro, poi cancella partite, prenotazioni e bonus/malus.
     async archiveSeason(entry, newSeason) {
@@ -168,7 +175,7 @@ async function firebaseStore(onChange) {
 
 // ---------------------------------------------------------------- DEMO
 function demoStore(onChange) {
-  const KEY = 'bl_demo_v6';
+  const KEY = 'bl_demo_v7';
   let mem = null;
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return mem; } };
   const save = () => { mem = data; try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* memoria */ } };
@@ -221,6 +228,12 @@ function demoStore(onChange) {
     async removeBooking(matchId, idx) { data.bookings[matchId] = (data.bookings[matchId] || []).filter((_, i) => i !== idx); ok(); },
     async saveAdjustment(a) { data.adjustments.push({ ...clean(a), id: uid(), createdAt: Date.now() }); ok(); },
     async deleteAdjustment(id) { data.adjustments = data.adjustments.filter(a => a.id !== id); ok(); },
+    async saveCassa(m) {
+      data.cassa ??= []; const i = m.id ? data.cassa.findIndex(x => x.id === m.id) : -1;
+      i >= 0 ? (data.cassa[i] = { ...data.cassa[i], ...clean(m), updatedAt: Date.now() }) : data.cassa.push({ ...clean(m), id: uid(), createdAt: Date.now() });
+      ok();
+    },
+    async deleteCassa(id) { data.cassa = (data.cassa || []).filter(x => x.id !== id); ok(); },
     async saveSettings(s) { data.settings = clean(s); ok(); },
     async archiveSeason(entry, newSeason) {
       data.albo = data.albo.filter(a => a.id !== String(entry.season));
@@ -355,7 +368,16 @@ function seed() {
       mvp: ['1. 9 Luca B. — 9 MVP', '2. 4 Fabio C. — 7 MVP', '3. 7 Ale "Bomber" T. — 7 MVP'] } }
   ];
 
-  const settings = { ...DEFAULT_SETTINGS, currentSeason: season, fieldFee: '€ 7 a testa',
+  const dd = n => { const d = new Date(t0 - n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const cassa = [
+    { id: 'c1', date: dd(70), amount: 120, note: 'Quote di settembre (avanzo dopo il campo)' },
+    { id: 'c2', date: dd(55), amount: -85, note: 'Palloni nuovi (5 pezzi)' },
+    { id: 'c3', date: dd(40), amount: 95, note: 'Quote di ottobre' },
+    { id: 'c4', date: dd(28), amount: -60, note: 'Pettorine BIANCHI e BLU' },
+    { id: 'c5', date: dd(12), amount: 50, note: 'Sponsor bar del campo' },
+    { id: 'c6', date: dd(5), amount: -42.5, note: 'Cena di fine girone (contributo)' }
+  ].map((c, i) => ({ ...c, createdAt: t0 - (10 - i) * 864e5 }));
+  const settings = { ...DEFAULT_SETTINGS, currentSeason: season, fieldFee: '€ 7 a testa', cassa: { iniziale: 150 },
     paypal: { link: 'paypal.me/bomberleague', amount: '7', time: '12:00' } };
   // metà dei prenotati di giovedì sceglie PayPal
   bookings.next.forEach((b, i) => { b.pay = i % 2 ? 'paypal' : 'contanti'; });
@@ -367,5 +389,5 @@ function seed() {
     { id: 'n3', type: 'formazioni', matchId: 'rec', title: 'Formazioni del recupero', body: 'Le squadre sono pronte: apri la partita per vederle.', status: 'sent', createdAt: t0 - 4 * H, url: './#/partita/rec' },
     { id: 'n4', type: 'aggiornamento', matchId: 'm7', title: 'Aggiornamento partita', body: 'Risultato inserito: BIANCHI 4 – 6 BLU', status: 'sent', createdAt: t0 - 40 * H, url: './#/partita/m7' }
   ];
-  return { players, matches, bookings, adjustments, albo, notifications, settings };
+  return { players, matches, bookings, adjustments, albo, cassa, notifications, settings };
 }

@@ -12,7 +12,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* */ } }
 };
 
-let S = { players: [], matches: [], bookings: {}, adjustments: [], albo: [], settings: mergeSettings({}), user: null, isAdmin: false, ready: false, demo: false };
+let S = { players: [], matches: [], bookings: {}, adjustments: [], albo: [], cassa: [], settings: mergeSettings({}), user: null, isAdmin: false, ready: false, demo: false };
 let store = null;
 const ui = { filter: 'disputate', rank: 'giocatori' };
 let draft = null, sdraft = null, ndraft = null, pending = false;
@@ -394,6 +394,51 @@ function viewGiocatore(id) {
       <span class="tags">${h.gk ? '🧤' : ''}${h.gol ? `⚽${h.gol > 1 ? '×' + h.gol : ''}` : ''}${h.own ? `<i class="og">AG${h.own > 1 ? '×' + h.own : ''}</i>` : ''}${h.mvp ? '<i class="mvp">MVP</i>' : ''}</span></a>`).join('') || empty('Nessuna partita giocata.', '👟')}</div>`;
 }
 
+// ------------------------------------------------------------ fondo cassa
+const eur = v => (+v || 0).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+const fmtDate = d => { const [y, m, g] = String(d || '').split('-').map(Number); return y ? `${g} ${MESI[m - 1]} ${y}` : ''; };
+const cassaList = () => [...(S.cassa || [])].sort((a, b) => String(b.date).localeCompare(String(a.date)) || (b.createdAt || 0) - (a.createdAt || 0));
+function cassaTot() {
+  const ini = +(S.settings.cassa?.iniziale) || 0, l = S.cassa || [];
+  const ent = l.filter(x => x.amount > 0).reduce((a, x) => a + x.amount, 0), usc = l.filter(x => x.amount < 0).reduce((a, x) => a - x.amount, 0);
+  return { ini, ent, usc, saldo: Math.round((ini + ent - usc) * 100) / 100 };
+}
+const movRow = (m, admin) => `<li class="mov"><span class="mov-d">${fmtDate(m.date)}</span>
+  <span class="mov-n">${esc(m.note || '—')}</span>
+  <b class="mov-a ${m.amount < 0 ? 'neg' : 'pos'}">${m.amount > 0 ? '+' : '−'} ${eur(Math.abs(m.amount))}</b>
+  ${admin ? `<span class="mov-x"><button class="btn ghost sm" data-act="editcassa" data-id="${m.id}">✏️</button><button class="btn ghost sm" data-act="delcassa" data-id="${m.id}">🗑</button></span>` : ''}</li>`;
+function viewCassa() {
+  const t = cassaTot(), list = cassaList();
+  return `<div class="toolbar"><h1 class="page-title">💰 Fondo cassa</h1><div class="tb-r">${S.isAdmin ? '<a class="btn btn-gold sm" href="#/admin/cassa">Gestisci</a>' : ''}</div></div>
+    <div class="card cassa-top ${t.saldo < 0 ? 'neg' : ''}"><small>Saldo attuale</small><b>${eur(t.saldo)}</b>
+      <div class="cassa-sum"><span>Fondo iniziale<b>${eur(t.ini)}</b></span><span>Entrate<b class="pos">+ ${eur(t.ent)}</b></span><span>Uscite<b class="neg">− ${eur(t.usc)}</b></span></div></div>
+    <h3 class="sec">Movimenti</h3>
+    ${list.length ? `<div class="card"><ul class="movs">${list.map(m => movRow(m, false)).join('')}</ul></div>` : empty('Nessun movimento registrato.', '💰')}`;
+}
+function viewAdminCassa() {
+  const t = cassaTot(), list = cassaList(), today = new Date();
+  const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  return `<a class="back" href="#/admin">‹ Admin</a><h1 class="page-title">Fondo cassa</h1>
+    <form class="card grid-form" data-form="cassaini"><h3 class="sec span2">Valore iniziale del fondo</h3>
+      <label>Importo (€)<input name="iniziale" type="number" step="0.01" value="${esc(t.ini)}" required></label>
+      <button class="btn btn-gold">Salva</button>
+      <p class="muted small span2">Saldo attuale: <b>${eur(t.saldo)}</b></p></form>
+    <form class="card grid-form" data-form="cassamov"><h3 class="sec span2">Nuovo movimento</h3>
+      ${cassaFields({ date: iso, amount: '' })}
+      <button class="btn btn-gold span2">Aggiungi movimento</button></form>
+    <div class="card"><h3 class="sec">Movimenti</h3><ul class="movs">${list.map(m => movRow(m, true)).join('') || '<li class="muted">Nessun movimento</li>'}</ul></div>`;
+}
+const cassaFields = m => `<label>Tipo<select name="tipo" class="sel"><option value="in">➕ Entrata</option><option value="out" ${m.amount < 0 ? 'selected' : ''}>➖ Uscita</option></select></label>
+  <label>Importo (€)<input name="amount" type="number" step="0.01" min="0.01" value="${m.amount === '' ? '' : Math.abs(m.amount)}" required></label>
+  <label class="span2">Data<input name="date" type="date" value="${esc(m.date)}" required></label>
+  <label class="span2">Note<input name="note" maxlength="120" value="${esc(m.note || '')}" placeholder="Es. acquisto palloni"></label>`;
+function readMov(fd) {
+  const a = Math.round(Math.abs(parseFloat(String(fd.amount).replace(',', '.'))) * 100) / 100;
+  if (!a) { toast('Inserisci un importo valido'); return null; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fd.date || '')) { toast('Inserisci la data'); return null; }
+  return { date: fd.date, amount: fd.tipo === 'out' ? -a : a, note: String(fd.note || '').trim() };
+}
+
 function viewAlbo() {
   const list = [...S.albo].sort((a, b) => String(b.season).localeCompare(String(a.season)));
   return `<h1 class="page-title">🏆 Albo d'oro</h1>
@@ -419,6 +464,7 @@ function viewAdmin() {
       ${tile('#/admin/giocatori', '👥', 'Giocatori', 'Aggiungi, modifica, elimina')}
       ${tile('#/admin/punti', '±', 'Bonus / malus', 'Aggiungi o togli punti')}
       ${tile('#/admin/notifiche', '🔔', 'Notifiche', 'Messaggi, PayPal, prove di invio')}
+      ${tile('#/admin/cassa', '💰', 'Fondo cassa', 'Valore iniziale e movimenti')}
       ${tile('#/admin/impostazioni', '⚙️', 'Impostazioni', 'Punteggi, prenotazioni, calendario, stagione')}
     </div>
     ${S.demo ? '<button class="btn ghost" data-act="resetdemo">↺ Ripristina dati demo</button>' : ''}`;
@@ -627,9 +673,9 @@ function render() {
   const adminOnly = fn => (S.isAdmin ? fn() : viewAdmin());
   const html = {
     partite: viewPartite, partita: () => viewPartita(arg), classifiche: viewClassifiche,
-    giocatori: viewGiocatori, giocatore: () => viewGiocatore(arg), albo: viewAlbo, notifiche: viewNotifiche,
+    giocatori: viewGiocatori, giocatore: () => viewGiocatore(arg), albo: viewAlbo, cassa: viewCassa, notifiche: viewNotifiche,
     admin: () => !arg ? viewAdmin() : adminOnly({
-      giocatori: viewAdminGiocatori, punti: viewAdminPunti, impostazioni: viewAdminImpostazioni, notifiche: viewAdminNotifiche,
+      giocatori: viewAdminGiocatori, punti: viewAdminPunti, impostazioni: viewAdminImpostazioni, notifiche: viewAdminNotifiche, cassa: viewAdminCassa,
       partita: () => viewAdminPartita(arg2 || 'nuova')
     }[arg] || viewAdmin)
   }[page] || viewPartite;
@@ -683,6 +729,16 @@ const actions = {
   async delplayer(t) {
     const p = S.players.find(x => x.id === t.dataset.id);
     if (p && await confirmBox('Elimina giocatore', `Eliminare <b>${esc(p.name)}</b>? Nelle partite passate comparirà come "Giocatore eliminato".`, 'Elimina')) { await store.deletePlayer(p.id); toast('Giocatore eliminato'); }
+  },
+  async editcassa(t) {
+    const m = (S.cassa || []).find(x => x.id === t.dataset.id); if (!m) return;
+    const r = await modal({ title: 'Modifica movimento', ok: 'Salva', html: `<div class="grid-form">${cassaFields(m)}</div>` });
+    const d = r && readMov(r); if (!d) return;
+    await store.saveCassa({ id: m.id, ...d }); toast('Movimento aggiornato');
+  },
+  async delcassa(t) {
+    const m = (S.cassa || []).find(x => x.id === t.dataset.id); if (!m) return;
+    if (await confirmBox('Elimina movimento', `Eliminare il movimento del ${fmtDate(m.date)} (${m.amount > 0 ? '+' : '−'} ${eur(Math.abs(m.amount))})?`, 'Elimina')) { await store.deleteCassa(m.id); toast('Movimento eliminato'); }
   },
   async deladj(t) { await store.deleteAdjustment(t.dataset.id); toast('Rimosso'); },
   assign(t) {
@@ -793,6 +849,15 @@ const forms = {
     if (S.players.some(p => norm(p.name) === norm(name))) return toast('Esiste già un giocatore con questo nome');
     const n = parseNum(fd.get('number')); if (n === null) return toast('Numero di maglia non valido (0–99)');
     await store.savePlayer({ name, role: fd.get('role'), number: n }); f.reset(); toast('Giocatore aggiunto');
+  },
+  async cassaini(f) {
+    const v = Math.round(parseFloat(String(new FormData(f).get('iniziale')).replace(',', '.')) * 100) / 100;
+    if (!Number.isFinite(v)) return toast('Importo non valido');
+    await store.saveSettings({ ...JSON.parse(JSON.stringify(S.settings)), cassa: { iniziale: v } }); toast('Fondo iniziale salvato');
+  },
+  async cassamov(f) {
+    const d = readMov(Object.fromEntries(new FormData(f))); if (!d) return;
+    await store.saveCassa(d); toast('Movimento aggiunto'); render();
   },
   async adj(f) {
     const fd = Object.fromEntries(new FormData(f));
