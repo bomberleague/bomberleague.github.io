@@ -448,3 +448,37 @@ nav.mainnav a { white-space: nowrap; }
 .mov-n { grid-area: n; min-width: 0; overflow-wrap: anywhere; }
 .mov-a { grid-area: a; font-size: 16px; white-space: nowrap; }
 .mov-x { grid-area: x; display: flex; gap: 6px; justify-content: flex-end; }
+
+/* nomi sempre leggibili: niente troncamento, al massimo vanno a capo */
+.rank td.l { white-space: normal; max-width: none; overflow: visible; text-overflow: clip; }
+.rank td.l a { display: inline-flex; align-items: center; gap: 4px; line-height: 1.15; overflow-wrap: anywhere; }
+.rank td.l .num { flex: none; min-width: 21px; height: 19px; padding: 0 3px; margin-right: 0; font-size: 13.5px; border-radius: 5px; }
+.rank tr.top td.l a { font-size: inherit; }
+.grow { align-items: center; }
+.gname { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.15; overflow-wrap: anywhere; }
+.gname .num { flex: none; min-width: 21px; height: 19px; padding: 0 3px; margin-right: 0; font-size: 13.5px; border-radius: 5px; }
+.gcols { grid-template-columns: auto auto; gap: 10px; }
+@media (max-width: 420px) {
+  .rank .pos { width: 34px !important; font-size: 13px; }
+  .rank tr.top .pos { font-size: 14px; }
+  .tr { font-size: 8px; margin-left: 1px; } .tr.eq { font-size: 10px; }
+  .rank td.l { font-size: 12.5px; }
+  .rank td.l .num { min-width: 18px; height: 17px; font-size: 12px; padding: 0 2px; }
+  .rank.r-giocatori td.l, .rank.r-portieri td.l { max-width: none; }
+  .rank td.val, .rank.r-giocatori td.val, .rank.r-portieri td.val { font-size: 17px; }
+  .rank tr.p1 td.val { font-size: 19px; }
+  .grow { font-size: 12.5px; gap: 4px; }
+  .gname .num { min-width: 18px; height: 17px; font-size: 12px; padding: 0 2px; }
+  .gcols { gap: 6px; }
+  .grow .stepper { gap: 3px; }
+  .grow .stepper button { width: 25px; height: 25px; font-size: 15px; border-radius: 7px; }
+  .grow .stepper b { min-width: 14px; font-size: 18px; }
+}
+@media (max-width: 370px) {
+  .rank td, .rank th { padding-left: 2px !important; padding-right: 2px !important; }
+  .rank th { font-size: 9px !important; letter-spacing: 0; }
+  .rank.r-portieri, .rank.r-marcatori { font-size: 11.5px; }
+  .rank td.l { font-size: 12px; }
+  .rank td.val, .rank.r-giocatori td.val, .rank.r-portieri td.val { font-size: 15.5px; }
+  .grow .stepper button { width: 23px; height: 23px; }
+}
