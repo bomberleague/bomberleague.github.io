@@ -29,8 +29,17 @@ service cloud.firestore {
 
     // Lettura libera di tutto (i visitatori vedono tutto), scrittura solo admin
     match /{coll}/{id} {
-      allow read: if coll in ['players', 'matches', 'adjustments', 'albo', 'config', 'bookings', 'notifications'];
-      allow write: if isAdmin();
+      allow read: if coll in ['players', 'matches', 'adjustments', 'albo', 'config', 'bookings', 'notifications', 'photos'];
+      allow write: if isAdmin() && coll != 'photos';
+    }
+
+    // Foto giocatori: solo admin, solo immagini JPEG piccole
+    match /photos/{playerId} {
+      allow write: if isAdmin() && (request.resource == null
+        || (request.resource.data.keys().hasOnly(['data', 'updatedAt'])
+          && request.resource.data.data is string
+          && request.resource.data.data.matches('data:image/jpeg;base64,.*')
+          && request.resource.data.data.size() < 300000));
     }
 
     // Chiunque può aggiungere SOLO il proprio nome in fondo alla lista, entro il limite
