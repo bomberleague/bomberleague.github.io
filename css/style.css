@@ -423,3 +423,9 @@ html, body { overflow-x: clip; } /* "hidden" impediva all'intestazione di restar
 .share-row { margin: 4px 0 12px; }
 .btn-wa { width: 100%; background: #25d366; color: #06301a; }
 .btn-wa svg { flex: none; }
+
+/* foto giocatore (solo scheda statistiche) */
+.pphoto { position: relative; width: 84px; height: 84px; flex: none; }
+.pphoto img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; border: 3px solid var(--gold); display: block; background: #0b1a3b; }
+.pphoto .pnum { position: absolute; right: -4px; bottom: -4px; min-width: 28px; height: 28px; padding: 0 5px; border-radius: 14px; display: grid; place-items: center; font-family: var(--display); font-size: 16px; background: var(--gold); color: #0b1a3b; border: 2px solid #0b1a3b; }
+input.file { font-size: 14px; width: 100%; }
