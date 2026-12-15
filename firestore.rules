@@ -29,7 +29,7 @@ service cloud.firestore {
 
     // Lettura libera di tutto (i visitatori vedono tutto), scrittura solo admin
     match /{coll}/{id} {
-      allow read: if coll in ['players', 'matches', 'adjustments', 'albo', 'config', 'bookings', 'notifications', 'photos'];
+      allow read: if coll in ['players', 'matches', 'adjustments', 'albo', 'config', 'bookings', 'notifications', 'photos', 'cassa'];
       allow write: if isAdmin() && coll != 'photos';
     }
 
