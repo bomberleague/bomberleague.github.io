@@ -482,3 +482,25 @@ nav.mainnav a { white-space: nowrap; }
   .rank td.val, .rank.r-giocatori td.val, .rank.r-portieri td.val { font-size: 15.5px; }
   .grow .stepper button { width: 23px; height: 23px; }
 }
+
+/* voti anonimi e pagelle */
+.vote .vself { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); margin: 6px 0 4px; }
+.vlist, .pagelle { list-style: none; margin: 6px 0; padding: 0; }
+.vlist li, .pagelle li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); }
+.vname, .pagelle li > a { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; line-height: 1.15; overflow-wrap: anywhere; font-weight: 700; font-size: 14px; color: var(--ink); text-decoration: none; }
+.vname .num, .pagelle .num { flex: none; min-width: 21px; height: 19px; padding: 0 3px; margin-right: 0; font-size: 13.5px; border-radius: 5px; }
+.vstars { display: flex; gap: 2px; flex: none; }
+.vstars button { width: 30px; height: 30px; padding: 0; border: 0; background: none; font-size: 24px; line-height: 1; color: rgba(255, 255, 255, .22); cursor: pointer; }
+.vstars button.on { color: #f5c518; }
+.btn.block { width: 100%; margin-top: 6px; }
+.pv { display: flex; align-items: baseline; gap: 6px; flex: none; }
+.pv .stars { font-style: normal; color: #f5c518; font-size: 13px; letter-spacing: -1px; }
+.pv b { font-family: var(--display); font-size: 22px; color: var(--gold2); font-weight: 400; min-width: 30px; text-align: right; }
+.pv small { font-size: 10.5px; color: var(--muted); min-width: 38px; }
+.pagelle li.top > a { color: var(--gold2); }
+@media (max-width: 420px) {
+  .vname, .pagelle li > a { font-size: 12.5px; }
+  .vstars button { width: 26px; height: 28px; font-size: 21px; }
+  .pv .stars { font-size: 11px; } .pv b { font-size: 19px; } .pv small { min-width: 32px; }
+}
+@media (max-width: 370px) { .vstars button { width: 23px; font-size: 19px; } .pv .stars { display: none; } }
