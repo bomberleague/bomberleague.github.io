@@ -12,9 +12,9 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* */ } }
 };
 
-let S = { players: [], matches: [], bookings: {}, adjustments: [], albo: [], cassa: [], settings: mergeSettings({}), user: null, isAdmin: false, ready: false, demo: false };
+let S = { players: [], matches: [], bookings: {}, adjustments: [], albo: [], cassa: [], votes: {}, settings: mergeSettings({}), user: null, isAdmin: false, ready: false, demo: false };
 let store = null;
-const ui = { filter: 'disputate', rank: 'giocatori' };
+const ui = { filter: 'disputate', rank: 'giocatori', ballot: {}, voteSelf: {} };
 let draft = null, sdraft = null, ndraft = null, pending = false;
 
 // ------------------------------------------------------------ helpers
@@ -203,6 +203,50 @@ function teamCol(m, side) {
     ${played && +t.extra ? `<div class="muted small">+${+t.extra} altri gol</div>` : ''}</div>`;
 }
 
+// ------------------------------------------------------------ voti anonimi dei giocatori
+const VOTE_HOURS = 25; // fine partita (~1 ora dopo l'inizio) + 24 ore
+const latestPlayed = () => [...S.matches].filter(m => m.status === 'disputata').sort((a, b) => kickoffOf(b) - kickoffOf(a))[0];
+const voteCloses = m => (S.demo && latestPlayed()?.id === m.id && !S.votes[m.id]) ? Date.now() + 20 * 3600e3 : kickoffOf(m).getTime() + VOTE_HOURS * 3600e3;
+const matchPlayerIds = m => [...new Set(['white', 'blue'].flatMap(s => [m[s]?.goalkeeper, ...(m[s]?.players || [])]).filter(Boolean))];
+const guessSelf = (name, ids) => {
+  const n = norm(name); if (!n) return '';
+  return ids.find(id => norm(pName(id)) === n) || ids.find(id => norm(pName(id)).startsWith(n + ' ') || n.startsWith(norm(pName(id)) + ' ')) || '';
+};
+const stars = v => '★★★★★'.slice(0, Math.round(v)) + '☆☆☆☆☆'.slice(0, 5 - Math.round(v));
+function voteSection(m, titolari) {
+  const ids = matchPlayerIds(m); if (ids.length < 2) return '';
+  const t = S.votes[m.id];
+  if (t) {
+    const rows = ids.map(id => ({ id, n: +t.count?.[id] || 0, avg: t.count?.[id] ? t.sum[id] / t.count[id] : 0 }))
+      .sort((a, b) => b.avg - a.avg || b.n - a.n || pName(a.id).localeCompare(pName(b.id)));
+    return `<section class="card"><h3 class="sec">⭐ Pagelle <small class="muted">· ${+t.voters || 0} votanti</small></h3>
+      <ul class="pagelle">${rows.map((r, i) => `<li class="${i < 3 && r.n ? 'top' : ''}"><a href="#/giocatore/${r.id}">${pLabel(r.id)}</a>
+        <span class="pv">${r.n ? `<i class="stars">${stars(r.avg)}</i><b>${r.avg.toFixed(1).replace('.', ',')}</b><small>${r.n} vot${r.n === 1 ? 'o' : 'i'}</small>` : '<small class="muted">nessun voto</small>'}</span></li>`).join('')}</ul></section>`;
+  }
+  const close = voteCloses(m);
+  if (Date.now() >= close) return `<section class="card"><h3 class="sec">⭐ Pagelle</h3><p class="muted small">Votazione chiusa: lo spoglio è in corso, i voti compaiono qui entro pochi minuti.</p></section>`;
+  const key = LS.get('bl_mykeys', {})[m.id], mine = LS.get('bl_mybookings', {})[m.id];
+  const played = mine && titolari.some(e => norm(e.name) === norm(mine));
+  const voted = LS.get('bl_voted', {})[m.id];
+  const head = `<h3 class="sec">⭐ Dai i voti ai compagni</h3><p class="muted small">Votazione anonima aperta fino a <b>${fmtTs(close)}</b>. I voti si vedono solo a votazione chiusa.</p>`;
+  const demoBtn = S.demo && S.isAdmin ? `<button class="btn ghost sm" data-act="demopublish" data-m="${m.id}">Chiudi votazione e mostra i risultati (solo demo)</button>` : '';
+  if (voted) return `<section class="card">${head}<div class="okbox"><span>✅ Hai già votato per questa partita. Grazie!</span></div>${demoBtn}</section>`;
+  if (!S.demo && !(key && played)) return `<section class="card">${head}<p class="muted small">Può votare chi ha giocato, dal telefono con cui si è prenotato.</p></section>`;
+  const self = ui.voteSelf[m.id] ?? guessSelf(mine, ids);
+  const ballot = ui.ballot[m.id] ||= {};
+  const others = ids.filter(id => id !== self);
+  const done = self && others.every(id => ballot[id]);
+  const opts = ids.map(id => `<option value="${id}" ${id === self ? 'selected' : ''}>${esc(pNum(id) ? pNum(id) + ' · ' : '')}${esc(pName(id))}</option>`).join('');
+  return `<section class="card vote">${head}
+    <label class="vself">Tu sei<select class="sel" data-change="voteself" data-m="${m.id}"><option value="">— scegli il tuo nome —</option>${opts}</select></label>
+    ${self ? `<ul class="vlist">${others.map(id => `<li><span class="vname">${pLabel(id)}</span><span class="vstars">${[1, 2, 3, 4, 5].map(n =>
+      `<button type="button" class="${ballot[id] >= n ? 'on' : ''}" data-act="vstar" data-m="${m.id}" data-p="${id}" data-v="${n}" aria-label="${n} stelle">★</button>`).join('')}</span></li>`).join('')}</ul>
+    <p class="muted small">${Object.keys(ballot).filter(id => others.includes(id)).length}/${others.length} votati · da 1 (male) a 5 (fenomeno)</p>
+    <button class="btn btn-gold block" data-act="sendvote" data-m="${m.id}" ${done ? '' : 'disabled'}>🗳️ Invia i voti</button>` : '<p class="muted small">Scegli il tuo nome: non potrai votare te stesso.</p>'}
+    ${demoBtn}
+  </section>`;
+}
+
 function viewPartita(id) {
   const m = S.matches.find(x => x.id === id);
   if (!m) return empty('Partita non trovata.', '🤷');
@@ -233,6 +277,7 @@ function viewPartita(id) {
     </div>
     <div class="teams">${teamCol(m, 'white')}${teamCol(m, 'blue')}</div>
     ${played && m.commento ? `<section class="card commento"><h3 class="sec">🎙️ Il commento</h3><p>${esc(m.commento)}</p></section>` : ''}
+    ${played ? voteSection(m, titolari) : ''}
     ${m.status === 'da_disputare' ? `<section class="card">
       <h3 class="sec">Prenotazioni <span class="count">${titolari.length}/${max}</span></h3>
       <div class="progress"><i style="width:${Math.min(100, titolari.length / max * 100)}%"></i></div>
@@ -779,6 +824,19 @@ const actions = {
     LS.set('bl_mybookings', {}); sdraft = null; ui.filter = 'disputate';
     toast(`Stagione ${cur} nell'albo d'oro 🏆 · Benvenuta stagione ${r.next.trim()}!`); location.hash = '#/albo';
   },
+  vstar(t) { const b = ui.ballot[t.dataset.m] ||= {}; b[t.dataset.p] = +t.dataset.v; render(); },
+  async sendvote(t) {
+    const mid = t.dataset.m, m = S.matches.find(x => x.id === mid); if (!m) return;
+    const self = ui.voteSelf[mid] ?? guessSelf(LS.get('bl_mybookings', {})[mid], matchPlayerIds(m));
+    const votes = Object.fromEntries(Object.entries(ui.ballot[mid] || {}).filter(([id]) => id !== self && matchPlayerIds(m).includes(id)));
+    if (!await modal({ title: 'Invia i voti', html: '<p>Puoi votare <b>una sola volta</b>: dopo l\'invio non potrai cambiare i voti. Confermi?</p>', ok: 'Invia' })) return;
+    try {
+      await store.sendVote(mid, LS.get('bl_mykeys', {})[mid] || 'demo', self, votes);
+      const v = LS.get('bl_voted', {}); v[mid] = Date.now(); LS.set('bl_voted', v); delete ui.ballot[mid];
+      toast('Voti inviati in forma anonima 🗳️'); render();
+    } catch { toast('Votazione chiusa o non consentita da questo telefono'); }
+  },
+  async demopublish(t) { await store.publishVotes(t.dataset.m); },
   async cancelbook(t) {
     const mid = t.dataset.m, keys = LS.get('bl_mykeys', {}), name = LS.get('bl_mybookings', {})[mid];
     if (!keys[mid]) return toast('Questa prenotazione non è stata fatta da questo telefono');
@@ -947,6 +1005,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.dataset.change === 'voteself') { ui.voteSelf[t.dataset.m] = t.value; delete ui.ballot[t.dataset.m]?.[t.value]; render(); return; }
   if (t.dataset.d && draft && t.tagName === 'SELECT') { setPath(draft, t.dataset.d, t.value); t.blur(); if (t.dataset.rerender) render(); }
 });
 

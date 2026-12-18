@@ -40,7 +40,7 @@ async function firebaseStore(onChange) {
   const auth = au.getAuth(app);
   const admins = ADMIN_EMAILS.map(e => e.trim().toLowerCase());
 
-  const st = { players: [], matches: [], bookings: {}, adjustments: [], albo: [], cassa: [], notifications: [], settings: {}, user: null, isAdmin: false, ready: false, demo: false };
+  const st = { players: [], matches: [], bookings: {}, adjustments: [], albo: [], cassa: [], votes: {}, notifications: [], settings: {}, user: null, isAdmin: false, ready: false, demo: false };
   const loaded = new Set(), need = ['players', 'matches', 'bookings', 'adjustments', 'albo', 'settings'];
   const emit = (key, patch) => {
     Object.assign(st, patch); if (key) loaded.add(key);
@@ -54,6 +54,10 @@ async function firebaseStore(onChange) {
   fs.onSnapshot(fs.collection(db, 'bookings'), s => {
     const b = {}; s.docs.forEach(d => { b[d.id] = d.data().list || []; }); emit('bookings', { bookings: b });
   }, onErr('bookings'));
+  // risultati dei voti: leggibili solo quando la votazione è chiusa (published)
+  fs.onSnapshot(fs.query(fs.collection(db, 'voteTally'), fs.where('published', '==', true)), s => {
+    const v = {}; s.docs.forEach(d => { v[d.id] = d.data(); }); emit('votes', { votes: v });
+  }, onErr('votes'));
   fs.onSnapshot(fs.doc(db, 'config', 'settings'), d => emit('settings', { settings: d.exists() ? d.data() : {} }), onErr('settings'));
   au.onAuthStateChanged(auth, u => {
     const email = (u?.email || '').toLowerCase();
@@ -145,6 +149,8 @@ async function firebaseStore(onChange) {
       return fs.addDoc(fs.collection(db, 'cassa'), { ...d, createdAt: Date.now() });
     },
     deleteCassa: id => fs.deleteDoc(fs.doc(db, 'cassa', id)),
+    // voto anonimo: la scheda va in una cassetta non leggibile; lo spoglio lo fa lo script ogni 5 minuti
+    sendVote: (matchId, key, self, votes) => fs.addDoc(fs.collection(db, 'voteInbox'), { matchId, key, self, votes, ts: fs.serverTimestamp() }),
     saveSettings: s => fs.setDoc(fs.doc(db, 'config', 'settings'), clean(s)),
     // Fine stagione: salva l'albo d'oro, poi cancella partite, prenotazioni e bonus/malus.
     async archiveSeason(entry, newSeason) {
@@ -175,7 +181,7 @@ async function firebaseStore(onChange) {
 
 // ---------------------------------------------------------------- DEMO
 function demoStore(onChange) {
-  const KEY = 'bl_demo_v7';
+  const KEY = 'bl_demo_v8';
   let mem = null;
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return mem; } };
   const save = () => { mem = data; try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* memoria */ } };
@@ -183,7 +189,8 @@ function demoStore(onChange) {
   let user = null;
   const emit = () => {
     save();
-    onChange({ ...clean(data), user, isAdmin: !!user, ready: true, demo: true });
+    const votes = Object.fromEntries(Object.entries(data.voteTally || {}).filter(([, t]) => t.published));
+    onChange({ ...clean(data), votes, user, isAdmin: !!user, ready: true, demo: true });
   };
   const ok = r => { emit(); return r; };
   setTimeout(emit, 0);
@@ -234,6 +241,12 @@ function demoStore(onChange) {
       ok();
     },
     async deleteCassa(id) { data.cassa = (data.cassa || []).filter(x => x.id !== id); ok(); },
+    async sendVote(matchId, key, self, votes) {
+      data.voteTally ??= {}; const t = data.voteTally[matchId] ??= { sum: {}, count: {}, voters: 0, published: false };
+      for (const [pid, v] of Object.entries(votes)) if (pid !== self && v >= 1 && v <= 5) { t.sum[pid] = (t.sum[pid] || 0) + v; t.count[pid] = (t.count[pid] || 0) + 1; }
+      t.voters++; ok();
+    },
+    async publishVotes(matchId) { const t = data.voteTally?.[matchId]; if (t) t.published = true; ok(); },
     async saveSettings(s) { data.settings = clean(s); ok(); },
     async archiveSeason(entry, newSeason) {
       data.albo = data.albo.filter(a => a.id !== String(entry.season));
@@ -389,5 +402,14 @@ function seed() {
     { id: 'n3', type: 'formazioni', matchId: 'rec', title: 'Formazioni del recupero', body: 'Le squadre sono pronte: apri la partita per vederle.', status: 'sent', createdAt: t0 - 4 * H, url: './#/partita/rec' },
     { id: 'n4', type: 'aggiornamento', matchId: 'm7', title: 'Aggiornamento partita', body: 'Risultato inserito: BIANCHI 4 – 6 BLU', status: 'sent', createdAt: t0 - 40 * H, url: './#/partita/m7' }
   ];
-  return { players, matches, bookings, adjustments, albo, cassa, notifications, settings };
+  // voti demo: risultati pubblicati per le partite giocate tranne l'ultima (che resta aperta al voto)
+  const voteTally = {};
+  const playedM = matches.filter(m => m.status === 'disputata').sort((a, b) => a.date.localeCompare(b.date));
+  playedM.slice(0, -1).forEach((m, k) => {
+    const ids = [...new Set([m.white, m.blue].flatMap(t => [t.goalkeeper, ...(t.players || [])]).filter(Boolean))];
+    const t = { sum: {}, count: {}, voters: Math.max(0, ids.length - 3 - (k % 3)), published: true };
+    ids.forEach((id, i) => { const n = t.voters - (i % 4 === 0 ? 1 : 0); const avg = 2 + ((i * 7 + k * 3) % 30) / 10; t.count[id] = n; t.sum[id] = Math.round(avg * n); });
+    voteTally[m.id] = t;
+  });
+  return { players, matches, bookings, adjustments, albo, cassa, voteTally, notifications, settings };
 }
