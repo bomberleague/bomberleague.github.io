@@ -224,7 +224,7 @@ function voteSection(m, titolari) {
         <span class="pv">${r.n ? `<i class="stars">${stars(r.avg)}</i><b>${r.avg.toFixed(1).replace('.', ',')}</b><small>${r.n} vot${r.n === 1 ? 'o' : 'i'}</small>` : '<small class="muted">nessun voto</small>'}</span></li>`).join('')}</ul></section>`;
   }
   const close = voteCloses(m);
-  if (Date.now() >= close) return `<section class="card"><h3 class="sec">⭐ Pagelle</h3><p class="muted small">Votazione chiusa: lo spoglio è in corso, i voti compaiono qui entro pochi minuti.</p></section>`;
+  if (Date.now() >= close) return Date.now() < close + 30 * 60e3 ? `<section class="card"><h3 class="sec">⭐ Pagelle</h3><p class="muted small">Votazione chiusa: lo spoglio è in corso, i voti compaiono qui entro pochi minuti.</p></section>` : '';
   const key = LS.get('bl_mykeys', {})[m.id], mine = LS.get('bl_mybookings', {})[m.id];
   const played = mine && titolari.some(e => norm(e.name) === norm(mine));
   const voted = LS.get('bl_voted', {})[m.id];
