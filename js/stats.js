@@ -13,6 +13,8 @@ export const DEFAULT_SETTINGS = {
     apertura: { on: true, title: 'Prenotazioni aperte! ⚽', body: 'Si gioca {giorno} {data} alle {ora}. Prenota il tuo posto: ancora {posti} posti liberi.' },
     promemoria: { on: true, time: '18:00', title: 'Oggi si gioca! ⚽', body: 'Ciao {nome}, ci vediamo {giorno} alle {ora}. Non mancare!' },
     promosso: { on: true, title: 'Sei dentro! 🎉', body: 'Ciao {nome}, si è liberato un posto per {giorno} {data} alle {ora}: dalla lista d\'attesa passi in squadra!' },
+    votoAperto: { on: true, title: 'Dai i voti ai compagni ⭐', body: 'Ciao {nome}, com\'è andata {giorno}? Dai un voto da 1 a 5 a chi ha giocato, in forma anonima. Hai tempo fino a {chiusura}.' },
+    pagelle: { on: true, title: 'Pagelle pubblicate ⭐', body: 'Sono uscite le pagelle di {giorno} {data}. {risultato}. Scopri chi ha preso il voto più alto!' },
     chiusura: { on: true, title: 'Prenotazioni chiuse 🔒', body: 'Lista chiusa per {giorno} {data}: {prenotati} prenotati. Ci vediamo in campo alle {ora}!' },
     formazioni: { on: true, title: 'Formazioni di {giorno} {data}', body: '⚪ BIANCHI: {bianchi}\n🔵 BLU: {blu}' },
     paypal: { on: true, title: 'Quota campo 💶', body: 'Ciao {nome}, ricordati la quota di {quota} per {giorno} {data}. Paga qui: {link}' },

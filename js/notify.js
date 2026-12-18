@@ -9,6 +9,8 @@ export const NOTIFY_TYPES = {
   chiusura: { label: 'Chiusura prenotazioni', icon: '🔒', when: 'Automatica, quando la lista è completa o alla chiusura delle prenotazioni.', vars: ['giorno', 'data', 'ora', 'prenotati', 'posti'] },
   promemoria: { label: 'Promemoria partita', icon: '⏰', when: 'Automatica, il giorno della partita all\'orario scelto, a chi è in squadra (non in lista d\'attesa).', vars: ['nome', 'giorno', 'data', 'ora', 'quota'] },
   promosso: { label: 'Posto liberato (lista d\'attesa)', icon: '🎉', when: 'Automatica, a chi passa dalla lista d\'attesa alla squadra perché qualcuno ha annullato.', vars: ['nome', 'giorno', 'data', 'ora'] },
+  votoAperto: { label: 'Votazioni aperte', icon: '🗳️', when: 'Automatica, quando gli admin salvano il risultato: a chi ha giocato, dal telefono con cui si è prenotato.', vars: ['nome', 'giorno', 'data', 'chiusura', 'risultato'] },
+  pagelle: { label: 'Pagelle pubblicate', icon: '⭐', when: 'Automatica, a tutti, quando si chiude la votazione (24 ore dopo la partita) ed escono i voti.', vars: ['giorno', 'data', 'risultato'] },
   formazioni: { label: 'Formazione squadre', icon: '👕', when: 'Manuale: dagli admin, salvando la partita con "Invia formazioni".', vars: ['giorno', 'data', 'ora', 'bianchi', 'blu'] },
   paypal: { label: 'Promemoria quota PayPal', icon: '💶', when: 'Automatica, il giorno della partita all\'orario scelto, solo a chi si è prenotato scegliendo PayPal.', vars: ['nome', 'quota', 'link', 'giorno', 'data', 'ora'] },
   aggiornamento: { label: 'Aggiornamento partite', icon: '📣', when: 'Manuale: dagli admin, salvando la partita con "Invia aggiornamento".', vars: ['giorno', 'data', 'ora', 'risultato', 'commento', 'note'] }
@@ -37,12 +39,14 @@ export function matchVars(m, ctx) {
   const list = (ctx.bookings || {})[m.id] || [];
   const max = 2 * (+ctx.settings.booking?.maxPerTeam || 9);
   const { w, b } = matchScore(m);
+  const c = new Date(d.getTime() + 25 * 3600e3); // fine votazione: fine partita + 24 ore
+  const chiusura = `${GIORNI[c.getDay()]} alle ${String(c.getHours()).padStart(2, '0')}:${String(c.getMinutes()).padStart(2, '0')}`;
   return {
     giorno: GIORNI[d.getDay()], data: `${d.getDate()} ${MESI[d.getMonth()]}`, ora: m.time || '21:00',
     posti: Math.max(0, max - list.length), prenotati: list.length,
     bianchi: team(m.white), blu: team(m.blue),
     risultato: m.status === 'disputata' ? `Risultato: BIANCHI ${w} – ${b} BLU` : 'Partita da disputare',
-    note: m.notes || '', commento: m.commento || '', quota: ctx.settings.fieldFee || (+String(ctx.settings.paypal?.amount || '').replace(',', '.') > 0 ? `€ ${ctx.settings.paypal.amount}` : 'campo'), link: paypalLink(ctx.settings), nome: ctx.nome || ''
+    chiusura, note: m.notes || '', commento: m.commento || '', quota: ctx.settings.fieldFee || (+String(ctx.settings.paypal?.amount || '').replace(',', '.') > 0 ? `€ ${ctx.settings.paypal.amount}` : 'campo'), link: paypalLink(ctx.settings), nome: ctx.nome || ''
   };
 }
 
