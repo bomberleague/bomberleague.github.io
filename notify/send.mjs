@@ -2,6 +2,7 @@
 // 1) notifiche automatiche: apertura prenotazioni, chiusura prenotazioni, promemoria PayPal
 // 2) notifiche in coda create dagli admin (formazioni, aggiornamenti, prove)
 import admin from 'firebase-admin';
+import { createHash } from 'node:crypto';
 import { mergeSettings, kickoffOf, opensOf, closesOf } from '../js/stats.js';
 import { compose, matchVars, render } from '../js/notify.js';
 
@@ -120,6 +121,44 @@ async function tick() {
       const now_r = riserve.map(e => e.name);
       if (JSON.stringify(now_r) !== JSON.stringify(prev)) await stRef.set({ riserve: now_r, updatedAt: now });
     }
+  }
+
+  // ---- voti anonimi: spoglio delle schede e pubblicazione a votazione chiusa
+  const sha = t => createHash('sha256').update(String(t), 'utf8').digest('hex');
+  const VOTE_MS = 25 * H; // fine partita (~1 ora) + 24 ore
+  const inbox = await db.collection('voteInbox').get();
+  for (const d of inbox.docs) {
+    const v = d.data(), m = matches.find(x => x.id === v.matchId);
+    const sent = v.ts?.toMillis ? v.ts.toMillis() : 0;
+    let esito = 'scartata';
+    try {
+      const list = m ? (bookings[m.id] || []) : [];
+      const idx = list.findIndex(e => e.h && e.h === sha(v.key));
+      const ids = m ? [...new Set(['white', 'blue'].flatMap(s => [m[s]?.goalkeeper, ...(m[s]?.players || [])]).filter(Boolean))] : [];
+      if (m && m.status === 'disputata' && sent && sent < kickoffOf(m).getTime() + VOTE_MS && idx >= 0 && idx < MAXT) {
+        const usedRef = db.doc('voteUsed/' + sha(m.id + '|' + v.key)), tallyRef = db.doc('voteTally/' + m.id);
+        esito = await db.runTransaction(async tx => {
+          if ((await tx.get(usedRef)).exists) return 'doppia';
+          const t = (await tx.get(tallyRef)).data() || { sum: {}, count: {}, voters: 0, published: false };
+          let n = 0;
+          for (const [pid, val] of Object.entries(v.votes || {})) {
+            const x = Math.round(+val);
+            if (pid === v.self || !ids.includes(pid) || !(x >= 1 && x <= 5)) continue;
+            t.sum[pid] = (t.sum[pid] || 0) + x; t.count[pid] = (t.count[pid] || 0) + 1; n++;
+          }
+          if (!n) return 'vuota';
+          t.voters = (t.voters || 0) + 1;
+          tx.set(tallyRef, t); tx.set(usedRef, { at: now }); // nessun legame tra votante e voti
+          return 'valida';
+        });
+      }
+    } catch (e) { console.error('voto', e.message); }
+    await d.ref.delete();
+    console.log(`🗳️ scheda ${esito}`);
+  }
+  for (const m of matches.filter(x => x.status === 'disputata' && now >= kickoffOf(x).getTime() + VOTE_MS && now - kickoffOf(x).getTime() < VOTE_MS + 7 * 24 * H)) {
+    const ref = db.doc('voteTally/' + m.id), t = await ref.get();
+    if (t.exists && !t.data().published) { await ref.update({ published: true }); console.log(`⭐ pagelle pubblicate: ${m.id}`); }
   }
 
   // coda manuale (formazioni, aggiornamenti, prove)
