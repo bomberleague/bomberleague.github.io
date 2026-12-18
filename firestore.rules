@@ -42,6 +42,23 @@ service cloud.firestore {
           && request.resource.data.data.size() < 300000));
     }
 
+    // Voti anonimi: chiunque può imbucare UNA scheda (lo script controlla chiave e voto unico, poi la cancella).
+    // Le schede non sono leggibili da nessuno tramite l'app.
+    match /voteInbox/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['matchId', 'key', 'self', 'votes', 'ts'])
+        && request.resource.data.matchId is string && request.resource.data.key is string
+        && request.resource.data.key.size() > 10 && request.resource.data.key.size() < 100
+        && request.resource.data.self is string && request.resource.data.self.size() < 60
+        && request.resource.data.votes is map && request.resource.data.votes.size() <= 30
+        && request.resource.data.ts == request.time
+        && matchData(request.resource.data.matchId).status == 'disputata'
+        && request.time < matchData(request.resource.data.matchId).kickoff + duration.value(25, 'h');
+    }
+    // Risultati: visibili solo a votazione chiusa
+    match /voteTally/{matchId} {
+      allow read: if resource.data.published == true;
+    }
+
     // Chiunque può aggiungere SOLO il proprio nome in fondo alla lista, entro il limite
     match /bookings/{matchId} {
       allow create: if request.resource.data.keys().hasOnly(['list'])
