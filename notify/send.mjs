@@ -126,6 +126,14 @@ async function tick() {
   // ---- voti anonimi: spoglio delle schede e pubblicazione a votazione chiusa
   const sha = t => createHash('sha256').update(String(t), 'utf8').digest('hex');
   const VOTE_MS = 25 * H; // fine partita (~1 ora) + 24 ore
+
+  // votazioni aperte: avviso personale a chi ha giocato, appena il risultato è salvato
+  if (N.votoAperto?.on) for (const m of matches.filter(x => x.status === 'disputata')) {
+    const k = kickoffOf(m).getTime();
+    if (now < k || now >= k + VOTE_MS - H) continue; // non a votazione quasi chiusa
+    const titolari = (bookings[m.id] || []).slice(0, MAXT).map(e => e.name);
+    if (titolari.length) await personal(`votoAperto_${m.id}`, 'votoAperto', m, titolari, await linksOf(m.id), render(N.votoAperto.title, matchVars(m, { ...ctx, nome: '…' })));
+  }
   const inbox = await db.collection('voteInbox').get();
   for (const d of inbox.docs) {
     const v = d.data(), m = matches.find(x => x.id === v.matchId);
@@ -159,6 +167,8 @@ async function tick() {
   for (const m of matches.filter(x => x.status === 'disputata' && now >= kickoffOf(x).getTime() + VOTE_MS && now - kickoffOf(x).getTime() < VOTE_MS + 7 * 24 * H)) {
     const ref = db.doc('voteTally/' + m.id), t = await ref.get();
     if (t.exists && !t.data().published) { await ref.update({ published: true }); console.log(`⭐ pagelle pubblicate: ${m.id}`); }
+    if (t.exists && N.pagelle?.on && now - kickoffOf(m).getTime() < VOTE_MS + 12 * H)
+      await once(`pagelle_${m.id}`, { type: 'pagelle', matchId: m.id, audience: 'all', ...compose('pagelle', m, ctx) }, allTokens);
   }
 
   // coda manuale (formazioni, aggiornamenti, prove)
