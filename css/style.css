@@ -504,3 +504,8 @@ nav.mainnav a { white-space: nowrap; }
   .pv .stars { font-size: 11px; } .pv b { font-size: 19px; } .pv small { min-width: 32px; }
 }
 @media (max-width: 370px) { .vstars button { width: 23px; font-size: 19px; } .pv .stars { display: none; } }
+
+/* foto piccola nell'elenco giocatori */
+.pphoto.sm { width: 44px; height: 44px; }
+.pphoto.sm img { border-width: 2px; }
+.pphoto.sm .pnum { min-width: 19px; height: 19px; right: -5px; bottom: -4px; padding: 0 3px; font-size: 12px; border-radius: 10px; border-width: 1.5px; }
