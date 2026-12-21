@@ -380,23 +380,23 @@ function viewGiocatori() {
     <p class="muted small">Stagione ${esc(season())}</p>
     <div class="list">${list.map(p => { const s = st[p.id] || {};
       return `<a class="card prow" href="#/giocatore/${p.id}" data-name="${esc(norm(p.name + ' ' + (p.number ?? '')))}">
-        <div class="avatar shirtnum">${esc(pNum(p.id)) || '–'}</div>
+        ${p.photo ? photoBox(p, true) : `<div class="avatar shirtnum">${esc(pNum(p.id)) || '–'}</div>`}
         <div class="pr-main"><b>${esc(p.name)}</b>${p.role === 'portiere' ? ' <span class="badge soon">🧤 Portiere</span>' : ''}</div>
         <div class="pr-stats"><span><b>${s.pres || 0}</b>pres</span><span><b>${s.gol || 0}</b>gol</span><span><b>${s.mvp || 0}</b>mvp</span></div></a>`; }).join('') || empty('Nessun giocatore inserito.', '👥')}</div>`;
 }
 
-// foto giocatore: scaricata solo qui, tenuta in memoria per versione
+// foto giocatore: scaricata solo quando serve (elenco giocatori e scheda), tenuta in memoria per versione
 const photoCache = new Map();
-function photoBox(p) {
+function photoBox(p, sm = false) {
   const key = p.id + ':' + p.photo, src = photoCache.get(key);
   if (src === undefined) {
     photoCache.set(key, null);
-    store.getPhoto(p.id).then(d => { photoCache.set(key, d || ''); const el = document.getElementById('pphoto-' + p.id); if (el && d) el.outerHTML = photoBox(p); })
+    store.getPhoto(p.id).then(d => { photoCache.set(key, d || ''); const el = document.getElementById('pphoto-' + p.id); if (el && d) el.outerHTML = photoBox(p, sm); })
       .catch(() => photoCache.delete(key));
   }
   const n = esc(pNum(p.id));
-  return src ? `<div class="pphoto" id="pphoto-${p.id}"><img src="${src}" alt="${esc(p.name)}">${n ? `<span class="pnum">${n}</span>` : ''}</div>`
-    : `<div class="avatar xl shirtnum" id="pphoto-${p.id}">${n || '–'}</div>`;
+  return src ? `<div class="pphoto${sm ? ' sm' : ''}" id="pphoto-${p.id}"><img src="${src}" alt="${esc(p.name)}" loading="lazy">${n ? `<span class="pnum">${n}</span>` : ''}</div>`
+    : `<div class="avatar ${sm ? '' : 'xl '}shirtnum" id="pphoto-${p.id}">${n || '–'}</div>`;
 }
 // ritaglio quadrato al centro, 360×360, JPEG: ~20-40 KB
 function resizePhoto(file) {
