@@ -108,9 +108,13 @@ export function computePlayerStats(state, season) {
   return st;
 }
 
+// spareggio a parità di valore: % presenze, poi vittorie, poi pareggi, poi meno sconfitte (più alto = davanti)
+const tieCmp = (x, y) => { for (let i = 0; i < x.tie.length; i++) { const d = y.tie[i] - x.tie[i]; if (d) return d; } return 0; };
+const tieOf = (pres, v, n, p) => [pres, v, n, -p];
+
 function rankRows(rows) {
   // stessa posizione solo a parità completa (valore e criterio di spareggio)
-  rows.forEach((r, i) => { const q = rows[i - 1]; r.pos = q && q.val === r.val && q.tie === r.tie ? q.pos : i + 1; });
+  rows.forEach((r, i) => { const q = rows[i - 1]; r.pos = q && q.val === r.val && tieCmp(q, r) === 0 ? q.pos : i + 1; });
   return rows;
 }
 
@@ -131,7 +135,7 @@ export function computeRankings(state, season, settings) {
     const base = { id, name: name(id), pres: s.pres };
 
     let a = adjFor('marcatori', id);
-    if (s.gol || a) out.marcatori.push({ ...base, adj: a, val: s.gol * num(P.marcatori.goal) + a, tie: -s.pres,
+    if (s.gol || a) out.marcatori.push({ ...base, adj: a, val: s.gol * num(P.marcatori.goal) + a, tie: tieOf(s.pres, s.v, s.n, s.p),
       cols: [s.pres, pct(s.pres)], media: s.pres ? (s.gol / s.pres).toFixed(2) : '0.00' });
 
     a = adjFor('giocatori', id);
@@ -141,7 +145,7 @@ export function computeRankings(state, season, settings) {
     const media = s.pres ? Math.round(pts / s.pres * 100) / 100 : 0;
     const ruoloPortiere = (state.players || []).find(p => p.id === id)?.role === 'portiere';
     if ((s.pres || a) && !ruoloPortiere) out.giocatori.push({ ...base, adj: a, val: media, pts,
-      tie: s.pres * 1000 + s.v, cols: [s.pres, pct(s.pres)], after: [s.v, s.n, s.p, media.toFixed(2)] });
+      tie: tieOf(s.pres, s.v, s.n, s.p), cols: [s.pres, pct(s.pres)], after: [s.v, s.n, s.p, media.toFixed(2)] });
 
     a = adjFor('portieri', id);
     const k = s.gk, q = P.portieri;
@@ -149,11 +153,11 @@ export function computeRankings(state, season, settings) {
     const gpts = k.v * num(q.win) + k.n * num(q.draw) + k.p * num(q.loss) - k.subiti * num(q.conceded) + a;
     const gmedia = k.pres ? Math.round(gpts / k.pres * 100) / 100 : 0;
     if (k.pres || a) out.portieri.push({ ...base, pres: k.pres, adj: a, val: gmedia, pts: gpts,
-      tie: k.pres * 1000 - k.subiti, cols: [k.pres, pct(k.pres)], after: [k.v, k.n, k.p, k.subiti, gmedia.toFixed(2)] });
+      tie: tieOf(k.pres, k.v, k.n, k.p), cols: [k.pres, pct(k.pres)], after: [k.v, k.n, k.p, k.subiti, gmedia.toFixed(2)] });
 
     a = adjFor('mvp', id);
     const mv = s.mvp * num(P.mvp.mvp) + a;
-    if (s.mvp || a) out.mvp.push({ ...base, adj: a, val: mv, tie: -s.pres, cols: [s.pres], after: [mv] });
+    if (s.mvp || a) out.mvp.push({ ...base, adj: a, val: mv, tie: tieOf(s.pres, s.v, s.n, s.p), cols: [s.pres], after: [mv] });
   }
   // Sbarramento: in classifica solo chi ha almeno minPresence% delle partite disputate.
   // "Manc" = partite ancora da giocare (tutte di fila) per entrare, sapendo che ogni giovedì le disputate aumentano di 1:
@@ -172,7 +176,7 @@ export function computeRankings(state, season, settings) {
       if (r.after) r.cols.push(...r.after); // giocatori: PG, %Pres, Manc, V, N, P, Media
       else if (RANK_INFO[k].valInCols) r.cols.push(r.val, r.media); // marcatori: PG, %Pres, Manc, GOL, Media
     });
-    const sorter = (x, y) => y.val - x.val || y.tie - x.tie || x.name.localeCompare(y.name);
+    const sorter = (x, y) => y.val - x.val || tieCmp(x, y) || x.name.localeCompare(y.name);
     const inR = out[k].filter(r => r.ok).sort(sorter);
     const outR = out[k].filter(r => !r.ok).sort((x, y) => x.need - y.need || sorter(x, y));
     rankRows(inR);
