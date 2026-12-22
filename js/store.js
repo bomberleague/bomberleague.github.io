@@ -36,7 +36,10 @@ async function firebaseStore(onChange) {
     import(B + 'firebase-app.js'), import(B + 'firebase-firestore.js'), import(B + 'firebase-auth.js')
   ]);
   const app = initializeApp(FIREBASE_CONFIG);
-  const db = fs.getFirestore(app);
+  // copia locale dei dati sul telefono: riaprendo l'app si scaricano solo le novità (meno letture, apertura più veloce)
+  let db;
+  try { db = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) }); }
+  catch { db = fs.getFirestore(app); }
   const auth = au.getAuth(app);
   const admins = ADMIN_EMAILS.map(e => e.trim().toLowerCase());
 
@@ -50,7 +53,10 @@ async function firebaseStore(onChange) {
   const onErr = key => e => { console.error(key, e); emit(key, {}); };
   const coll = name => fs.onSnapshot(fs.collection(db, name),
     s => emit(name, { [name]: s.docs.map(d => ({ id: d.id, ...d.data() })) }), onErr(name));
-  ['players', 'matches', 'adjustments', 'albo', 'cassa', 'notifications'].forEach(coll);
+  ['players', 'matches', 'adjustments', 'albo', 'cassa'].forEach(coll);
+  // notifiche: solo le ultime 30 (la raccolta cresce durante la stagione)
+  fs.onSnapshot(fs.query(fs.collection(db, 'notifications'), fs.orderBy('createdAt', 'desc'), fs.limit(30)),
+    s => emit('notifications', { notifications: s.docs.map(d => ({ id: d.id, ...d.data() })) }), onErr('notifications'));
   fs.onSnapshot(fs.collection(db, 'bookings'), s => {
     const b = {}; s.docs.forEach(d => { b[d.id] = d.data().list || []; }); emit('bookings', { bookings: b });
   }, onErr('bookings'));
