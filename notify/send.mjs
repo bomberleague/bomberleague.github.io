@@ -6,6 +6,11 @@ import { createHash } from 'node:crypto';
 import { mergeSettings, kickoffOf, opensOf, closesOf } from '../js/stats.js';
 import { compose, matchVars, render } from '../js/notify.js';
 
+// di notte (00:00–06:59, ora italiana) niente controlli: zero letture del database.
+// Quello che matura di notte (es. una notifica in coda) parte alle 7.
+const oraItalia = +new Intl.DateTimeFormat('it-IT', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Rome' }).format(new Date());
+if (oraItalia < 7 && !process.env.FORCE) { console.log(`Notte (ore ${oraItalia}): nessun controllo fino alle 7.`); process.exit(0); }
+
 const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}');
 if (!sa.project_id) { console.error('Manca il secret FIREBASE_SERVICE_ACCOUNT'); process.exit(1); }
 admin.initializeApp({ credential: admin.credential.cert(sa) });
