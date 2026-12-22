@@ -825,7 +825,7 @@ const actions = {
   async archive() {
     const cur = S.settings.currentSeason;
     const r = await modal({ title: `Archivia stagione ${esc(cur)}`, ok: 'Archivia e azzera', danger: true,
-      html: `<p>Le classifiche verranno salvate nell'albo d'oro, poi <b>partite, prenotazioni, statistiche e bonus/malus verranno cancellati</b>. Non si può annullare.</p>
+      html: `<p>Il podio di ogni classifica (i primi 3, più eventuali pari merito) verrà salvato nell'albo d'oro, poi <b>partite, prenotazioni, statistiche e bonus/malus verranno cancellati</b>. Non si può annullare.</p>
         <label>Nome nuova stagione<input name="next" value="${/^\d{4}$/.test(cur) ? +cur + 1 : ''}" maxlength="12" required></label>
         <label>Scrivi AZZERA per confermare<input name="ok" autocomplete="off" required></label>` });
     if (!r) return;
@@ -834,7 +834,13 @@ const actions = {
     const R = computeRankings(S, cur, S.settings), sections = {};
     const what = (k, x) => k === 'giocatori' || k === 'portieri' ? `media ${(+x.val).toFixed(2)} (${x.cols[0]} PG)`
       : k === 'marcatori' ? `${x.val} gol (${x.cols[0]} PG)` : `${x.val} MVP`;
-    for (const k of Object.keys(RANK_INFO)) sections[k] = R[k].filter(x => x.ok).map(x => `${x.pos}. ${pNum(x.id) ? pNum(x.id) + ' ' : ''}${x.name} — ${what(k, x)}`);
+    // nell'albo solo il podio: i primi 3 tra chi supera lo sbarramento, più chi è a pari merito col 3°
+    for (const k of Object.keys(RANK_INFO)) {
+      const q = R[k].filter(x => x.ok && (k === 'giocatori' || k === 'portieri' || +x.val > 0));
+      const same = (a, b) => a.val === b.val && JSON.stringify(a.tie) === JSON.stringify(b.tie);
+      q.forEach((x, i) => { x.podio = i && same(q[i - 1], x) ? q[i - 1].podio : i + 1; });
+      sections[k] = q.filter(x => x.podio <= 3).map(x => `${x.podio}. ${pNum(x.id) ? pNum(x.id) + ' ' : ''}${x.name} — ${what(k, x)}`);
+    }
     const matches = S.matches.filter(m => m.season === cur && m.status === 'disputata').length;
     await store.archiveSeason({ season: cur, archivedAt: Date.now(), matches, sections }, r.next.trim());
     LS.set('bl_mybookings', {}); sdraft = null; ui.filter = 'disputate';
