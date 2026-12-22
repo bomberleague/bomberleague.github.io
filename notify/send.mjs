@@ -41,7 +41,7 @@ async function push(tokens, { title, body, url }) {
 
 // ---- cache per tutta la durata dell'avvio (~4 minuti): il piano gratuito di Firebase
 // concede 50.000 letture al giorno, quindi si legge solo ciò che serve e una volta sola
-const RUN = { settings: null, players: null, tokens: null, sent: new Map(), state: new Map(), tally: new Map() };
+const RUN = { players: null, tokens: null, sent: new Map(), state: new Map(), tally: new Map(), done: new Set() };
 const getPlayers = async () => RUN.players ??= await all('players');
 const getTokens = async () => RUN.tokens ??= (await all('subscribers')).map(s => s.token).filter(Boolean);
 async function alreadySent(id) {
@@ -60,23 +60,45 @@ async function once(id, make) {
   console.log(`✔ ${id}: ${sent}/${tokens.length}`);
 }
 
+// ---- dati "in ascolto" per tutto l'avvio: letti una volta, poi arrivano solo le modifiche
+const TS = admin.firestore.Timestamp;
+const START = Date.now();
+const live = { settings: {}, matches: [], bookings: {}, pending: [], inbox: [] };
+const unsubs = [];
+const listen = (ref, cb) => new Promise(res => {
+  let first = true;
+  const done = () => { if (first) { first = false; res(); } };
+  unsubs.push(ref.onSnapshot(s => { cb(s); done(); }, e => { console.error('Errore ascolto:', e.message); done(); }));
+});
+const bookingWatch = new Map();
+const watchBookings = ids => Promise.all(ids.filter(id => !bookingWatch.has(id)).map(id => {
+  const p = listen(db.doc('bookings/' + id), d => { live.bookings[id] = d.exists ? (d.data().list || []) : []; });
+  bookingWatch.set(id, p); return p;
+}));
+await Promise.all([
+  listen(db.doc('config/settings'), d => { live.settings = d.data() || {}; }),
+  // solo le partite tra 9 giorni fa e 9 giorni da oggi (aperture, promemoria, voti e pagelle stanno tutti lì dentro)
+  listen(db.collection('matches').where('kickoff', '>=', TS.fromMillis(START - 9 * 24 * H)).where('kickoff', '<=', TS.fromMillis(START + 9 * 24 * H)),
+    s => { live.matches = s.docs.map(d => ({ id: d.id, ...d.data() })); }),
+  listen(db.collection('notifications').where('status', '==', 'pending'), s => { live.pending = s.docs; }),
+  listen(db.collection('voteInbox'), s => { live.inbox = s.docs; })
+]);
+
 // un controllo completo: notifiche automatiche + coda manuale
 async function tick() {
   now = Date.now();
-  const settings = RUN.settings ??= mergeSettings((await db.doc('config/settings').get()).data() || {});
-  // solo le partite tra 9 giorni fa e 9 giorni da oggi (aperture, promemoria, voti e pagelle stanno tutti lì dentro)
-  const TS = admin.firestore.Timestamp;
-  const matches = (await db.collection('matches').where('kickoff', '>=', TS.fromMillis(now - 9 * 24 * H)).where('kickoff', '<=', TS.fromMillis(now + 9 * 24 * H)).get())
-    .docs.map(d => ({ id: d.id, ...d.data() }));
-  const bookingDocs = matches.length ? await db.getAll(...matches.map(m => db.doc('bookings/' + m.id))) : [];
-  const bookings = Object.fromEntries(bookingDocs.filter(b => b.exists).map(b => [b.id, b.data().list || []]));
+  const settings = mergeSettings(live.settings);
+  const matches = live.matches;
+  await watchBookings(matches.map(m => m.id));
+  const bookings = live.bookings;
   const ctx = { players: [], bookings, settings };
   const withPlayers = async () => { ctx.players = await getPlayers(); return ctx; };
 
   // coda manuale (formazioni, aggiornamenti, prove) per prima: un errore altrove non la blocca
   try {
-    const queued = await db.collection('notifications').where('status', '==', 'pending').get();
-    for (const d of queued.docs) {
+    for (const d of [...live.pending]) {
+      if (RUN.done.has(d.id)) continue;
+      RUN.done.add(d.id);
       const n = d.data();
       const tokens = n.audience === 'token' ? [n.token] : await getTokens();
       await d.ref.update({ status: 'sending' });
@@ -163,8 +185,9 @@ async function tick() {
     const titolari = (bookings[m.id] || []).slice(0, MAXT).map(e => e.name);
     if (titolari.length) await personal(`votoAperto_${m.id}`, 'votoAperto', m, titolari, () => linksOf(m.id), () => render(N.votoAperto.title, matchVars(m, { ...ctx, nome: '…' })));
   }
-  const inbox = await db.collection('voteInbox').get();
-  for (const d of inbox.docs) {
+  for (const d of [...live.inbox]) {
+    if (RUN.done.has('in_' + d.id)) continue;
+    RUN.done.add('in_' + d.id);
     const v = d.data(), m = matches.find(x => x.id === v.matchId);
     const sent = v.ts?.toMillis ? v.ts.toMillis() : 0;
     let esito = 'scartata';
@@ -212,5 +235,6 @@ for (let r = 0; r < ROUNDS; r++) {
   try { await tick(); } catch (e) { console.error('Errore nel controllo:', e.stack || e.message); }
   if (r < ROUNDS - 1) await new Promise(res => setTimeout(res, 60e3));
 }
+unsubs.forEach(u => { try { u(); } catch { /* */ } });
 console.log('Fatto.');
 process.exit(0);
