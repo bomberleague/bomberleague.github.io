@@ -1,4 +1,4 @@
-// BOMBER LEAGUE — invio notifiche push (eseguito da GitHub Actions ogni 10 minuti)
+// BOMBER LEAGUE — invio notifiche push (avviato ogni 5 minuti da cron-job.org tramite GitHub Actions)
 // 1) notifiche automatiche: apertura prenotazioni, chiusura prenotazioni, promemoria PayPal
 // 2) notifiche in coda create dagli admin (formazioni, aggiornamenti, prove)
 import admin from 'firebase-admin';
@@ -39,11 +39,22 @@ async function push(tokens, { title, body, url }) {
   return ok;
 }
 
-// notifica registrata con id fisso = inviata una sola volta
-async function once(id, data, tokens) {
-  const ref = db.doc('notifications/' + id);
-  if ((await ref.get()).exists) return;
+// ---- cache per tutta la durata dell'avvio (~4 minuti): il piano gratuito di Firebase
+// concede 50.000 letture al giorno, quindi si legge solo ciò che serve e una volta sola
+const RUN = { settings: null, players: null, tokens: null, sent: new Map(), state: new Map(), tally: new Map() };
+const getPlayers = async () => RUN.players ??= await all('players');
+const getTokens = async () => RUN.tokens ??= (await all('subscribers')).map(s => s.token).filter(Boolean);
+async function alreadySent(id) {
+  if (!RUN.sent.has(id)) RUN.sent.set(id, (await db.doc('notifications/' + id).get()).exists);
+  return RUN.sent.get(id);
+}
+
+// notifica registrata con id fisso = inviata una sola volta (make() prepara il testo solo se serve)
+async function once(id, make) {
+  if (await alreadySent(id)) return;
+  const data = await make(), tokens = await getTokens(), ref = db.doc('notifications/' + id);
   await ref.set({ ...data, status: 'sending', createdAt: now });
+  RUN.sent.set(id, true);
   const sent = await push(tokens, data);
   await ref.update({ status: 'sent', sentAt: Date.now(), delivered: sent });
   console.log(`✔ ${id}: ${sent}/${tokens.length}`);
@@ -52,11 +63,28 @@ async function once(id, data, tokens) {
 // un controllo completo: notifiche automatiche + coda manuale
 async function tick() {
   now = Date.now();
-  const settings = mergeSettings((await db.doc('config/settings').get()).data() || {});
-  const [players, matches, bookingDocs, subscribers] = await Promise.all([all('players'), all('matches'), all('bookings'), all('subscribers')]);
-  const bookings = Object.fromEntries(bookingDocs.map(b => [b.id, b.list || []]));
-  const ctx = { players, bookings, settings };
-  const allTokens = subscribers.map(s => s.token).filter(Boolean);
+  const settings = RUN.settings ??= mergeSettings((await db.doc('config/settings').get()).data() || {});
+  // solo le partite tra 9 giorni fa e 9 giorni da oggi (aperture, promemoria, voti e pagelle stanno tutti lì dentro)
+  const TS = admin.firestore.Timestamp;
+  const matches = (await db.collection('matches').where('kickoff', '>=', TS.fromMillis(now - 9 * 24 * H)).where('kickoff', '<=', TS.fromMillis(now + 9 * 24 * H)).get())
+    .docs.map(d => ({ id: d.id, ...d.data() }));
+  const bookingDocs = matches.length ? await db.getAll(...matches.map(m => db.doc('bookings/' + m.id))) : [];
+  const bookings = Object.fromEntries(bookingDocs.filter(b => b.exists).map(b => [b.id, b.data().list || []]));
+  const ctx = { players: [], bookings, settings };
+  const withPlayers = async () => { ctx.players = await getPlayers(); return ctx; };
+
+  // coda manuale (formazioni, aggiornamenti, prove) per prima: un errore altrove non la blocca
+  try {
+    const queued = await db.collection('notifications').where('status', '==', 'pending').get();
+    for (const d of queued.docs) {
+      const n = d.data();
+      const tokens = n.audience === 'token' ? [n.token] : await getTokens();
+      await d.ref.update({ status: 'sending' });
+      const sent = await push(tokens, n);
+      await d.ref.update({ status: 'sent', sentAt: Date.now(), delivered: sent });
+      console.log(`✔ ${n.type} ${d.id}: ${sent}/${tokens.length}`);
+    }
+  } catch (e) { console.error('Errore coda manuale:', e.message); }
 
   const N = settings.notify;
   const MAXT = 2 * (+settings.booking.maxPerTeam || 9);                 // posti in squadra
@@ -65,9 +93,10 @@ async function tick() {
   const at = (m, hhmm) => { const [h, mi] = String(hhmm || '12:00').split(':').map(Number); const d = new Date(kickoffOf(m)); d.setHours(h || 0, mi || 0, 0, 0); return d.getTime(); };
 
   // invio personale a ciascun nome (dispositivi collegati alla prenotazione), registrato una volta sola
-  async function personal(id, type, m, names, links, summaryTitle) {
-    const ref = db.doc('notifications/' + id);
-    if ((await ref.get()).exists) return;
+  async function personal(id, type, m, names, linksFn, titleFn) {
+    if (await alreadySent(id)) return;
+    await withPlayers();
+    const ref = db.doc('notifications/' + id), links = await linksFn(), summaryTitle = titleFn();
     let n = 0;
     for (const name of names) {
       const toks = links.filter(l => low(l.name) === low(name)).map(l => l.token);
@@ -75,6 +104,7 @@ async function tick() {
     }
     await ref.set({ type, matchId: m.id, audience: 'personale', title: summaryTitle,
       body: `Inviato a ${n} dispositivi`, status: 'sent', createdAt: now, url: `./#/partita/${m.id}` });
+    RUN.sent.set(id, true);
     console.log(`✔ ${id}: ${n}`);
   }
   const linksOf = async mid => (await db.collection('bookingTokens').where('matchId', '==', mid).get()).docs.map(d => d.data());
@@ -86,40 +116,39 @@ async function tick() {
     const list = bookings[m.id] || [];
     const titolari = list.slice(0, MAXT), riserve = list.slice(MAXT);
     const full = list.length >= MAXL; // squadre e lista d'attesa piene
-    const v = matchVars(m, { ...ctx, nome: '…' });
+    const v = () => matchVars(m, { ...ctx, nome: '…' });
 
     if (N.apertura.on && now >= opens && now < closes && now - opens < 12 * H)
-      await once(`apertura_${m.id}`, { type: 'apertura', matchId: m.id, audience: 'all', ...compose('apertura', m, ctx) }, allTokens);
+      await once(`apertura_${m.id}`, async () => ({ type: 'apertura', matchId: m.id, audience: 'all', ...compose('apertura', m, await withPlayers()) }));
 
     if (N.chiusura.on && now >= opens && now < k + 2 * H && (full || (now >= closes && now - closes < 6 * H)))
-      await once(`chiusura_${m.id}`, { type: 'chiusura', matchId: m.id, audience: 'all', ...compose('chiusura', m, ctx) }, allTokens);
+      await once(`chiusura_${m.id}`, async () => ({ type: 'chiusura', matchId: m.id, audience: 'all', ...compose('chiusura', m, await withPlayers()) }));
 
     // promemoria partita, il giorno della partita all'orario scelto, a chi è in squadra
     const tProm = at(m, N.promemoria?.time || '18:00');
     if (N.promemoria?.on && now >= tProm && now - tProm < 6 * H && now < k && titolari.length)
-      await personal(`promemoria_${m.id}`, 'promemoria', m, titolari.map(e => e.name), await linksOf(m.id), render(N.promemoria.title, v));
+      await personal(`promemoria_${m.id}`, 'promemoria', m, titolari.map(e => e.name), () => linksOf(m.id), () => render(N.promemoria.title, v()));
 
     // promemoria PayPal personale, il giorno della partita all'orario scelto, a chi è in squadra e paga con PayPal
     const tPay = at(m, settings.paypal.time || '12:00');
     if (N.paypal.on && settings.paypal.link && now >= tPay && now - tPay < 6 * H) {
       const ids = titolari.filter(e => e.pay === 'paypal').map(e => e.name);
-      const links = (await linksOf(m.id)).filter(l => l.pay === 'paypal');
-      await personal(`paypal_${m.id}`, 'paypal', m, ids, links, render(N.paypal.title, v));
+      await personal(`paypal_${m.id}`, 'paypal', m, ids, async () => (await linksOf(m.id)).filter(l => l.pay === 'paypal'), () => render(N.paypal.title, v()));
     }
 
     // lista d'attesa: chi era in attesa e ora è in squadra riceve l'avviso
     if (now < k) {
       const stRef = db.doc('matchState/' + m.id);
-      const prev = ((await stRef.get()).data()?.riserve) || [];
+      if (!RUN.state.has(m.id)) RUN.state.set(m.id, ((await stRef.get()).data()?.riserve) || []);
+      const prev = RUN.state.get(m.id);
       const inSquadra = new Set(titolari.map(e => low(e.name)));
       const promossi = prev.filter(n => inSquadra.has(low(n)));
       if (promossi.length && N.promosso?.on) {
-        const links = await linksOf(m.id);
         for (const name of promossi)
-          await personal(`promosso_${m.id}_${low(name).replace(/[^a-z0-9]+/g, '-')}_${list.length}`, 'promosso', m, [name], links, `${render(N.promosso.title, v)} (${name})`);
+          await personal(`promosso_${m.id}_${low(name).replace(/[^a-z0-9]+/g, '-')}_${list.length}`, 'promosso', m, [name], () => linksOf(m.id), () => `${render(N.promosso.title, v())} (${name})`);
       }
       const now_r = riserve.map(e => e.name);
-      if (JSON.stringify(now_r) !== JSON.stringify(prev)) await stRef.set({ riserve: now_r, updatedAt: now });
+      if (JSON.stringify(now_r) !== JSON.stringify(prev)) { await stRef.set({ riserve: now_r, updatedAt: now }); RUN.state.set(m.id, now_r); }
     }
   }
 
@@ -132,7 +161,7 @@ async function tick() {
     const k = kickoffOf(m).getTime();
     if (now < k || now >= k + VOTE_MS - H) continue; // non a votazione quasi chiusa
     const titolari = (bookings[m.id] || []).slice(0, MAXT).map(e => e.name);
-    if (titolari.length) await personal(`votoAperto_${m.id}`, 'votoAperto', m, titolari, await linksOf(m.id), render(N.votoAperto.title, matchVars(m, { ...ctx, nome: '…' })));
+    if (titolari.length) await personal(`votoAperto_${m.id}`, 'votoAperto', m, titolari, () => linksOf(m.id), () => render(N.votoAperto.title, matchVars(m, { ...ctx, nome: '…' })));
   }
   const inbox = await db.collection('voteInbox').get();
   for (const d of inbox.docs) {
@@ -157,6 +186,7 @@ async function tick() {
           if (!n) return 'vuota';
           t.voters = (t.voters || 0) + 1;
           tx.set(tallyRef, t); tx.set(usedRef, { at: now }); // nessun legame tra votante e voti
+          RUN.tally.delete(m.id);
           return 'valida';
         });
       }
@@ -165,29 +195,21 @@ async function tick() {
     console.log(`🗳️ scheda ${esito}`);
   }
   for (const m of matches.filter(x => x.status === 'disputata' && now >= kickoffOf(x).getTime() + VOTE_MS && now - kickoffOf(x).getTime() < VOTE_MS + 7 * 24 * H)) {
-    const ref = db.doc('voteTally/' + m.id), t = await ref.get();
-    if (t.exists && !t.data().published) { await ref.update({ published: true }); console.log(`⭐ pagelle pubblicate: ${m.id}`); }
-    if (t.exists && N.pagelle?.on && now - kickoffOf(m).getTime() < VOTE_MS + 12 * H)
-      await once(`pagelle_${m.id}`, { type: 'pagelle', matchId: m.id, audience: 'all', ...compose('pagelle', m, ctx) }, allTokens);
+    const ref = db.doc('voteTally/' + m.id);
+    if (!RUN.tally.has(m.id)) { const t = await ref.get(); RUN.tally.set(m.id, t.exists ? { published: !!t.data().published } : null); }
+    const t = RUN.tally.get(m.id);
+    if (t && !t.published) { await ref.update({ published: true }); t.published = true; console.log(`⭐ pagelle pubblicate: ${m.id}`); }
+    if (t && N.pagelle?.on && now - kickoffOf(m).getTime() < VOTE_MS + 12 * H)
+      await once(`pagelle_${m.id}`, async () => ({ type: 'pagelle', matchId: m.id, audience: 'all', ...compose('pagelle', m, await withPlayers()) }));
   }
 
-  // coda manuale (formazioni, aggiornamenti, prove)
-  const queued = await db.collection('notifications').where('status', '==', 'pending').get();
-  for (const d of queued.docs) {
-    const n = d.data();
-    const tokens = n.audience === 'token' ? [n.token] : allTokens;
-    await d.ref.update({ status: 'sending' });
-    const sent = await push(tokens, n);
-    await d.ref.update({ status: 'sent', sentAt: Date.now(), delivered: sent });
-    console.log(`✔ ${n.type} ${d.id}: ${sent}/${tokens.length}`);
-  }
 }
 
 // L'automazione parte ogni 5 minuti (minimo consentito da GitHub);
 // mentre è accesa controlla ogni minuto, così le notifiche arrivano entro 1-2 minuti.
 const ROUNDS = +(process.env.ROUNDS || 4);
 for (let r = 0; r < ROUNDS; r++) {
-  try { await tick(); } catch (e) { console.error('Errore nel controllo:', e.message); }
+  try { await tick(); } catch (e) { console.error('Errore nel controllo:', e.stack || e.message); }
   if (r < ROUNDS - 1) await new Promise(res => setTimeout(res, 60e3));
 }
 console.log('Fatto.');
