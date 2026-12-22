@@ -486,9 +486,9 @@ function readMov(fd) {
 
 function viewAlbo() {
   const list = [...S.albo].sort((a, b) => String(b.season).localeCompare(String(a.season)));
-  return `<h1 class="page-title">🏆 Albo d'oro</h1>
+  return `<div class="toolbar"><h1 class="page-title">🏆 Albo d'oro</h1><div class="tb-r">${S.isAdmin ? '<button class="btn btn-gold sm" data-act="editalbo">+ Stagione</button>' : ''}</div></div>
     ${list.map(a => `<section class="card albo"><div class="albo-h"><h2>Stagione ${esc(a.season)}</h2>
-      ${S.isAdmin ? `<button class="x" data-act="delalbo" data-id="${esc(a.id)}" aria-label="Elimina">🗑</button>` : ''}</div>
+      ${S.isAdmin ? `<span class="albo-x"><button class="x" data-act="editalbo" data-id="${esc(a.id)}" aria-label="Modifica">✏️</button><button class="x" data-act="delalbo" data-id="${esc(a.id)}" aria-label="Elimina">🗑</button></span>` : ''}</div>
       ${Object.entries(RANK_INFO).map(([k, v]) => (a.sections?.[k]?.length ? `<h4>${v.icon} Classifica ${v.title}</h4>
         <pre>${a.sections[k].map(esc).join('\n')}</pre>` : '')).join('')}</section>`).join('') || empty('L\'albo d\'oro è ancora vuoto. Si riempie archiviando una stagione.', '🏆')}`;
 }
@@ -752,6 +752,22 @@ const actions = {
   async delmatch(t) {
     if (!await confirmBox('Elimina partita', 'La partita, le formazioni e le prenotazioni verranno cancellate.', 'Elimina')) return;
     await store.deleteMatch(t.dataset.id); draft = null; location.hash = '#/partite'; toast('Partita eliminata');
+  },
+  async editalbo(t) {
+    const a = t.dataset.id ? S.albo.find(x => x.id === t.dataset.id) : null;
+    if (t.dataset.id && !a) return;
+    const sec = a?.sections || {};
+    const r = await modal({ title: a ? `Modifica stagione ${a.season}` : 'Aggiungi stagione all\'albo', ok: 'Salva', html: `
+      <label>Stagione<input name="season" value="${esc(a?.season ?? '')}" maxlength="20" placeholder="Es. 2025/26" required></label>
+      ${Object.entries(RANK_INFO).map(([k, v]) => `<label>${v.icon} Classifica ${v.title} <small class="muted">(una riga per posizione)</small>
+        <textarea name="s_${k}" rows="4" placeholder="1. Nome – media 2,40 (18 PG)">${esc((sec[k] || []).join('\n'))}</textarea></label>`).join('')}
+      <p class="muted small">Le righe vuote vengono ignorate. Lascia vuota una classifica per non mostrarla.</p>` });
+    if (!r?.season?.trim()) return;
+    const sections = Object.fromEntries(Object.keys(RANK_INFO).map(k => [k, String(r['s_' + k] || '').split('\n').map(x => x.trimEnd()).filter(x => x.trim())]));
+    const season = r.season.trim();
+    if (!a && S.albo.some(x => x.id === season.replace(/\//g, '-') || String(x.season) === season)) return toast('Questa stagione è già nell\'albo: usa ✏️ per modificarla');
+    await store.saveAlbo({ ...(a || {}), id: a?.id || season, season, sections });
+    toast(a ? 'Albo d\'oro aggiornato' : 'Stagione aggiunta all\'albo');
   },
   async delalbo(t) { if (await confirmBox('Elimina dall\'albo', `Eliminare la stagione ${esc(t.dataset.id)} dall'albo d'oro?`, 'Elimina')) await store.deleteAlbo(t.dataset.id); },
   async editplayer(t) {

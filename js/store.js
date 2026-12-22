@@ -172,6 +172,8 @@ async function firebaseStore(onChange) {
       await fs.setDoc(fs.doc(db, 'config', 'settings'), { currentSeason: newSeason }, { merge: true });
     },
     deleteAlbo: id => fs.deleteDoc(fs.doc(db, 'albo', id)),
+    // modifica (o aggiunta a mano) di una stagione dell'albo d'oro
+    saveAlbo: ({ id, ...e }) => fs.setDoc(fs.doc(db, 'albo', String(id || e.season).replace(/\//g, '-')), clean(e)),
     async subscribePush() {
       if (!VAPID_KEY) return 'no-vapid';
       const m = await import(B + 'firebase-messaging.js');
@@ -262,6 +264,7 @@ function demoStore(onChange) {
       ok();
     },
     async deleteAlbo(id) { data.albo = data.albo.filter(a => a.id !== id); ok(); },
+    async saveAlbo({ id, ...e }) { id = String(id || e.season).replace(/\//g, '-'); data.albo = data.albo.filter(a => a.id !== id); data.albo.push({ ...clean(e), id }); ok(); },
     async subscribePush() { return 'demo'; },
     resetDemo() { data = seed(); ok(); }
   };
