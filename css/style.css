@@ -509,3 +509,6 @@ nav.mainnav a { white-space: nowrap; }
 .pphoto.sm { width: 44px; height: 44px; }
 .pphoto.sm img { border-width: 2px; }
 .pphoto.sm .pnum { min-width: 19px; height: 19px; right: -5px; bottom: -4px; padding: 0 3px; font-size: 12px; border-radius: 10px; border-width: 1.5px; }
+
+/* albo d'oro: pulsanti admin */
+.albo-x { display: flex; gap: 4px; }
