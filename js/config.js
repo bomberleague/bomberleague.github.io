@@ -22,5 +22,5 @@ export const VAPID_KEY = "BHsgD2VO2sSs5uyb4Khifq6un58PUaYjYbq7bRb0yr-8dfHSP__SWu
 // Le stesse email vanno messe anche nel file firestore.rules
 export const ADMIN_EMAILS = [
   "fabrizio.sini82@gmail.com",
-  "francescotarsia1982@gmail.com"
+  "francescotarsia1981@gmail.com"
 ];
