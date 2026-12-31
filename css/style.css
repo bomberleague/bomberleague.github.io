@@ -512,3 +512,19 @@ nav.mainnav a { white-space: nowrap; }
 
 /* albo d'oro: pulsanti admin */
 .albo-x { display: flex; gap: 4px; }
+
+/* card risultato, calendario, giocatore del mese */
+.share-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.share-row .btn { flex: 1 1 200px; }
+.card-preview { width: 100%; border-radius: 12px; display: block; margin-bottom: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.cal-btns { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.month-card { padding: 14px 16px; background: linear-gradient(90deg, rgba(245,197,24,.16), rgba(245,197,24,.03)); border-color: rgba(245,197,24,.45); }
+.mc-main { display: flex; align-items: center; gap: 12px; }
+.mc-ico { font-size: 34px; }
+.mc-main small { display: block; font-family: var(--display); letter-spacing: 1px; font-size: 16px; color: #f5c518; }
+.mc-main b { display: block; font-size: 17px; }
+.mc-main b a { color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+.mc-live { margin: 8px 0 0; }
+.mc-live a { color: var(--ink); text-decoration: none; }
+.mwon { margin-top: 6px; font-size: 13px; font-weight: 700; color: #f5c518; }
+.mc-main b a, .mc-live a { white-space: nowrap; }
