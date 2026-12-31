@@ -151,8 +151,9 @@ async function tick() {
     if (N.chiusura.on && now >= opens && now < k + 2 * H && (full || (now >= closes && now - closes < 6 * H)))
       await once(`chiusura_${m.id}`, async () => ({ type: 'chiusura', matchId: m.id, audience: 'all', ...compose('chiusura', m, await withPlayers()) }));
 
-    // promemoria partita, il giorno della partita all'orario scelto, a chi è in squadra
-    const tProm = at(m, N.promemoria?.time || '18:00');
+    // promemoria partita, nel giorno (0 = giorno della partita, 1 = giorno prima, …) e all'orario scelti, a chi è in squadra
+    const pd = new Date(at(m, N.promemoria?.time || '18:00')); pd.setDate(pd.getDate() - Math.max(0, Math.min(7, Math.round(+N.promemoria?.daysBefore || 0))));
+    const tProm = pd.getTime();
     if (N.promemoria?.on && now >= tProm && now - tProm < 6 * H && now < k && titolari.length)
       await personal(`promemoria_${m.id}`, 'promemoria', m, titolari.map(e => e.name), () => linksOf(m.id), () => render(N.promemoria.title, v()));
 
