@@ -563,3 +563,12 @@ nav.mainnav a { white-space: nowrap; }
 .vs-tab td:not(.l) { font-weight: 700; text-align: center; width: 70px; }
 .vs-tab th:not(.l) { text-align: center; }
 .rec p.small a { color: var(--gold2); }
+
+/* squadre consigliate (admin) */
+.sq-card .sq-bal{display:flex;align-items:center;gap:8px;margin:4px 0 10px}
+.sq-card .sq-bal .vs-bar{flex:1;margin:0;display:flex;height:10px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.08)}
+.sq-card .sq-bal b{font-size:.9rem;min-width:36px;text-align:center}
+.sq-card .team li{display:flex;justify-content:space-between;gap:6px;align-items:center}
+.sq-card .team li small{white-space:nowrap;font-size:.7rem}
+.sq-new{font-style:normal;font-size:.65rem;padding:1px 5px;border-radius:6px;background:rgba(255,200,0,.18);color:#ffd34d}
+.sq-auto{margin:0 0 10px}
