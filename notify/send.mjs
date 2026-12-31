@@ -243,7 +243,7 @@ async function tick() {
       if (best) await once(id, async () => {
         const w = best.winners;
         const vars = { nome: w.map(x => x.name).join(' e '), mese: MESI_IT[mo - 1], media: w[0].media.toFixed(2).replace('.', ','), pg: String(w[0].pg) };
-        return { type: 'mese', audience: 'all', title: render(N.mese.title, vars), body: render(N.mese.body, vars), url: './#/classifiche' };
+        return { type: 'mese', audience: 'all', title: render(N.mese.title, vars), body: render(N.mese.body, vars), url: './#/statistiche' };
       });
     }
   }
