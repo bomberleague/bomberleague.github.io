@@ -256,7 +256,7 @@ function viewPartita(id) {
   const mine = LS.get('bl_mybookings', {})[m.id];
   const myIdx = mine ? list.findIndex(e => norm(e.name) === norm(mine)) : -1;
   const iAmIn = myIdx >= 0, inAttesa = myIdx >= max;
-  const canCancel = iAmIn && LS.get('bl_mykeys', {})[m.id] && m.status === 'da_disputare' && new Date() < kickoffOf(m);
+
   const bs = bookingStatus(m);
   const statusText = { aperte: `Prenotazioni aperte fino a ${fmtTs(closes(m))} · max ${S.settings.booking.maxPerTeam} per squadra`,
     attesa: `Squadre al completo: ci si può ancora mettere in lista d'attesa (${maxReserves()} posti) fino a ${fmtTs(closes(m))}`,
@@ -283,7 +283,7 @@ function viewPartita(id) {
       <div class="progress"><i style="width:${Math.min(100, titolari.length / max * 100)}%"></i></div>
       <p class="muted small">${statusText}</p>
       ${iAmIn ? `<div class="okbox ${inAttesa ? 'wait' : ''}"><span>${inAttesa ? `⏳ Sei in <b>lista d'attesa</b> (n° ${myIdx - max + 1}) come <b>${esc(mine)}</b>. Se si libera un posto entri in squadra e ti avvisiamo.` : `✅ Sei in lista come <b>${esc(mine)}</b>`}</span>
-        ${canCancel ? `<button type="button" class="btn ghost sm" data-act="cancelbook" data-m="${m.id}">Annulla prenotazione</button>` : ''}</div>` : ''}
+        <small class="muted">Non puoi più venire? Avvisa un admin: solo gli amministratori possono toglierti dalla lista.</small></div>` : ''}
       ${(bs === 'aperte' || bs === 'attesa') && !iAmIn ? `<form class="bookform" data-form="book" data-m="${m.id}">
         ${bs === 'attesa' ? '<p class="small wait-note">Le squadre sono complete: ti metti in <b>lista d\'attesa</b>.</p>' : ''}
         <input name="name" maxlength="30" autocomplete="name" placeholder="Il tuo nome" value="${esc(LS.get('bl_myname', ''))}" required>
