@@ -3,7 +3,7 @@
 // 2) notifiche in coda create dagli admin (formazioni, aggiornamenti, prove)
 import admin from 'firebase-admin';
 import { createHash } from 'node:crypto';
-import { mergeSettings, kickoffOf, opensOf, closesOf, monthlyBest, prevYm, MESI_IT } from '../js/stats.js';
+import { mergeSettings, kickoffOf, opensOf, closesOf, monthlyBest, prevYm, MESI_IT, balanceTeams } from '../js/stats.js';
 import { compose, matchVars, render } from '../js/notify.js';
 
 // di notte (00:00–06:59, ora italiana) niente controlli: zero letture del database.
@@ -38,7 +38,7 @@ async function push(tokens, { title, body, url }) {
     await Promise.all(res.responses.map((r, j) => {
       const code = r.error?.code || '';
       if (code.includes('registration-token-not-registered') || code.includes('invalid-registration-token'))
-        return db.doc('subscribers/' + tokens[i + j]).delete().catch(() => {});
+        return Promise.all([db.doc('subscribers/' + tokens[i + j]).delete(), db.doc('adminDevices/' + tokens[i + j]).delete()]).catch(() => {});
     }));
   }
   return ok;
@@ -158,6 +158,26 @@ async function tick() {
     const promGiaInviato = N.promemoria?.on && now >= tProm && now < k ? await alreadySent(`promemoria_${m.id}`) : false;
     if (N.promemoria?.on && now >= tProm && now - tProm < 6 * H && now < k && titolari.length)
       await personal(`promemoria_${m.id}`, 'promemoria', m, titolari.map(e => e.name), () => linksOf(m.id), () => render(N.promemoria.title, v()));
+
+    // squadre consigliate: solo ai telefoni degli admin, la sera prima (giorno e ora scelti), registrata a parte (non pubblica)
+    const sd = new Date(at(m, N.squadre?.time || '20:00')); sd.setDate(sd.getDate() - Math.max(0, Math.min(7, Math.round(+(N.squadre?.daysBefore ?? 1)))));
+    const tSq = sd.getTime();
+    if (N.squadre?.on && now >= tSq && now - tSq < 6 * H && now < k && titolari.length >= 4) {
+      const ref = db.doc('adminSent/squadre_' + m.id);
+      if (!RUN.done.has(ref.path) && !(await ref.get()).exists) {
+        RUN.done.add(ref.path);
+        RUN.played ??= (await db.collection('matches').where('status', '==', 'disputata').get()).docs.map(d => ({ id: d.id, ...d.data() }));
+        const sq = balanceTeams({ players: await getPlayers(), matches: RUN.played }, titolari.map(e => e.name));
+        const toks = (await db.collection('adminDevices').get()).docs.map(d => d.data().token).filter(Boolean);
+        if (sq && toks.length) {
+          const names = t => t.map(x => x.name + (x.gk ? ' 🧤' : '')).join(', ');
+          const vars = { ...matchVars(m, ctx), bianchi: names(sq.white), blu: names(sq.blue), equilibrio: sq.equilibrio };
+          const n = await push(toks, { title: render(N.squadre.title, vars), body: render(N.squadre.body, vars), url: `./#/partita/${m.id}` });
+          console.log(`✔ squadre_${m.id}: ${n}/${toks.length} admin`);
+        } else console.log(`squadre_${m.id}: ${toks.length ? 'pochi prenotati' : 'nessun telefono admin registrato'}`);
+        await ref.set({ at: now, sent: !!(sq && toks.length) });
+      }
+    }
 
     // promemoria PayPal personale, il giorno della partita all'orario scelto, a chi è in squadra e paga con PayPal
     const tPay = at(m, settings.paypal.time || '12:00');
