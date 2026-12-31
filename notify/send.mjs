@@ -48,6 +48,7 @@ async function push(tokens, { title, body, url }) {
 // concede 50.000 letture al giorno, quindi si legge solo ciò che serve e una volta sola
 const RUN = { players: null, tokens: null, sent: new Map(), state: new Map(), tally: new Map(), done: new Set() };
 const getPlayers = async () => RUN.players ??= await all('players');
+const adminTokens = async () => RUN.admins ??= (await db.collection('adminDevices').get()).docs.map(d => d.data().token).filter(Boolean);
 const getTokens = async () => RUN.tokens ??= (await all('subscribers')).map(s => s.token).filter(Boolean);
 async function alreadySent(id) {
   if (!RUN.sent.has(id)) RUN.sent.set(id, (await db.doc('notifications/' + id).get()).exists);
@@ -168,7 +169,7 @@ async function tick() {
         RUN.done.add(ref.path);
         RUN.played ??= (await db.collection('matches').where('status', '==', 'disputata').get()).docs.map(d => ({ id: d.id, ...d.data() }));
         const sq = balanceTeams({ players: await getPlayers(), matches: RUN.played }, titolari.map(e => e.name));
-        const toks = (await db.collection('adminDevices').get()).docs.map(d => d.data().token).filter(Boolean);
+        const toks = await adminTokens();
         if (sq && toks.length) {
           const names = t => t.map(x => x.name + (x.gk ? ' 🧤' : '')).join(', ');
           const vars = { ...matchVars(m, ctx), bianchi: names(sq.white), blu: names(sq.blue), equilibrio: sq.equilibrio };
@@ -179,7 +180,22 @@ async function tick() {
       }
     }
 
-    // promemoria PayPal personale, il giorno della partita all'orario scelto, a chi è in squadra e paga con PayPal
+    // allarme lista corta: solo agli admin, se all'orario scelto le squadre non sono complete
+    const ad = new Date(at(m, N.mancano?.time || '12:00')); ad.setDate(ad.getDate() - Math.max(0, Math.min(7, Math.round(+(N.mancano?.daysBefore ?? 1)))));
+    const tAl = ad.getTime();
+    if (N.mancano?.on && now >= tAl && now - tAl < 6 * H && now < k && now >= opens && titolari.length < MAXT) {
+      const ref = db.doc('adminSent/mancano_' + m.id);
+      if (!RUN.done.has(ref.path) && !(await ref.get()).exists) {
+        RUN.done.add(ref.path);
+        const toks = await adminTokens();
+        let n = 0;
+        if (toks.length) n = await push(toks, compose('mancano', m, await withPlayers()));
+        await ref.set({ at: now, prenotati: titolari.length, sent: n });
+        console.log(`✔ mancano_${m.id}: ${n}/${toks.length} admin (${titolari.length}/${MAXT})`);
+      }
+    }
+
+        // promemoria PayPal personale, il giorno della partita all'orario scelto, a chi è in squadra e paga con PayPal
     const tPay = at(m, settings.paypal.time || '12:00');
     if (N.paypal.on && settings.paypal.link && now >= tPay && now - tPay < 6 * H) {
       const ids = titolari.filter(e => e.pay === 'paypal').map(e => e.name);
