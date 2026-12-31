@@ -550,3 +550,16 @@ nav.mainnav a { white-space: nowrap; }
 .rec-streak a { color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: 3px; }
 .rec-months td, .rec-months th { padding: 8px 6px; }
 .rec-months td.l a { color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+
+/* bianchi contro blu */
+.vs-head { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 4px 0 10px; }
+.vs-head span { font-family: var(--display); font-size: 22px; letter-spacing: 1px; }
+.vs-head .vs-b { color: #6f9bff; }
+.vs-head b { font-family: var(--display); font-size: 44px; font-weight: 400; line-height: 1; color: var(--gold); }
+.vs-head b i { font-style: normal; color: var(--muted); padding: 0 6px; }
+.vs-bar { display: flex; height: 10px; border-radius: 6px; overflow: hidden; background: rgba(255,255,255,.08); margin-bottom: 12px; }
+.vs-bar span { display: block; height: 100%; } .vs-bar .vw { background: #f3f5fa; } .vs-bar .vx { background: #7f8fb5; } .vs-bar .vb { background: #3d7bff; }
+.vs-tab td, .vs-tab th { padding: 7px 6px; }
+.vs-tab td:not(.l) { font-weight: 700; text-align: center; width: 70px; }
+.vs-tab th:not(.l) { text-align: center; }
+.rec p.small a { color: var(--gold2); }
