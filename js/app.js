@@ -301,7 +301,7 @@ function viewPartita(id) {
       <p class="muted small">Le squadre le fanno gli admin 😉</p>
     </section>` : ''}
     <div class="share-row"><button type="button" class="btn btn-wa" data-act="share" data-m="${m.id}">${WA_ICON} ${played ? 'Condividi il risultato' : 'Condividi la partita'}</button>
-      ${played ? `<button type="button" class="btn ghost" data-act="card" data-m="${m.id}">📸 Card risultato</button>`
+      ${played && S.isAdmin ? `<button type="button" class="btn ghost" data-act="card" data-m="${m.id}">📸 Card risultato</button>`
         : m.status === 'da_disputare' && kickoffOf(m) > new Date() ? `<button type="button" class="btn ghost" data-act="cal" data-m="${m.id}">📅 Aggiungi al calendario</button>` : ''}</div>
     ${S.isAdmin ? `<div class="admin-row"><a class="btn btn-gold" href="#/admin/partita/${m.id}">✏️ Modifica</a>
       <button class="btn btn-red" data-act="delmatch" data-id="${m.id}">🗑 Elimina</button></div>` : ''}`;
@@ -323,6 +323,65 @@ function monthCard() {
     ${live ? `<p class="muted small mc-live">📈 In testa a ${ymLabel(cur).split(' ')[0]}: ${winnersText(live)} (media ${fmtMedia(live.winners[0].media)})</p>` : ''}
   </div>`;
 }
+// ------------------------------------------------------------ statistiche e record (stagione in corso)
+const topTies = (rows, key, n = 3) => { // primi n, più chi è a pari merito con l'ultimo
+  const r = rows.filter(x => x[key] > 0).sort((a, b) => b[key] - a[key] || pName(a.id).localeCompare(pName(b.id)));
+  if (r.length <= n) return r;
+  const cut = r[n - 1][key]; return r.filter(x => x[key] >= cut);
+};
+function streaks(S2) { // serie più lunghe: presenze di fila (sulle partite disputate), vittorie e sconfitte di fila (sulle proprie partite)
+  const played = S2.matches.filter(m => m.status === 'disputata' && m.season === season()).sort((a, b) => kickoffOf(a) - kickoffOf(b));
+  const out = {};
+  const bump = (id, k, v) => { const o = out[id] ||= { id, pres: 0, v: 0, p: 0 }; if (v > o[k]) o[k] = v; };
+  const run = {};
+  for (const m of played) {
+    const { w, b } = matchScore(m), inM = new Map();
+    for (const side of ['white', 'blue']) {
+      const t = m[side] || {}, res = side === 'white' ? (w > b ? 'v' : w < b ? 'p' : 'n') : (b > w ? 'v' : b < w ? 'p' : 'n');
+      for (const id of new Set([t.goalkeeper, ...(t.players || [])].filter(Boolean))) inM.set(id, res);
+    }
+    for (const id of new Set([...Object.keys(run), ...inM.keys()])) {
+      const r = run[id] ||= { pres: 0, v: 0, p: 0 };
+      if (!inM.has(id)) { r.pres = 0; continue; }          // assente: si interrompe solo la serie di presenze
+      const res = inM.get(id);
+      r.pres++; r.v = res === 'v' ? r.v + 1 : 0; r.p = res === 'p' ? r.p + 1 : 0;
+      bump(id, 'pres', r.pres); bump(id, 'v', r.v); bump(id, 'p', r.p);
+    }
+  }
+  return Object.values(out);
+}
+function viewStatistiche() {
+  const sea = season(), st = computePlayerStats(S, sea === 'tutte' ? null : sea), all = Object.values(st).filter(x => S.players.some(p => p.id === x.id) || x.pres);
+  const months = seasonMonths(), cur = curYm();
+  const who = id => `<a href="#/giocatore/${id}">${pLabel(id)}</a>`;
+  const list = (rows, key, unit) => rows.length ? `<ol class="rec-list">${rows.map(r => `<li>${who(r.id)}<b>${r[key]}</b><small>${unit}</small></li>`).join('')}</ol>` : '<p class="muted small">Ancora nessun dato.</p>';
+  // giocatore del mese, mese per mese
+  const mrows = months.slice().reverse().map(ym => ({ ym, r: monthlyBest(S, S.settings, ym) }));
+  const mese = mrows.length ? `<table class="rank rec-months"><thead><tr><th class="l">Mese</th><th class="l">Giocatore</th><th>Media</th><th>PG</th></tr></thead><tbody>
+      ${mrows.map(({ ym, r }) => `<tr><td class="l">${ymLabel(ym).replace(/^./, c => c.toUpperCase())}${ym === cur ? ' <span class="badge soon">in corso</span>' : ''}</td>
+        <td class="l">${r ? r.winners.map(w => who(w.id)).join('<br>') : '<span class="muted small">Meno di 2 partite</span>'}</td>
+        <td>${r ? fmtMedia(r.winners[0].media) : '–'}</td><td>${r ? r.winners[0].pg : '–'}</td></tr>`).join('')}</tbody></table>
+      <p class="muted small">Media punti migliore del mese (come la classifica Giocatori). Servono almeno 2 partite nel mese e metà delle presenze.</p>` : '<p class="muted small">Ancora nessuna partita giocata.</p>';
+  // record di gol in una partita
+  const perf = Object.values(st).flatMap(s => s.history.filter(h => h.gol > 0).map(h => ({ id: s.id, gol: h.gol, m: h.match })))
+    .sort((a, b) => b.gol - a.gol || kickoffOf(b.m) - kickoffOf(a.m));
+  const recG = perf.length ? perf[0].gol : 0, holders = perf.filter(x => x.gol === recG);
+  const golRec = perf.length ? `<div class="rec-big"><b>${recG}</b><span>gol in una partita</span></div>
+      <ul class="rec-list plain">${holders.map(h => `<li>${who(h.id)}<a class="muted small" href="#/partita/${h.m.id}">${fmtDay(h.m)}</a></li>`).join('')}</ul>
+      ${perf.length > holders.length ? `<p class="small muted rec-sub">Altre migliori prestazioni</p><ul class="rec-list plain">${perf.filter(x => x.gol < recG).slice(0, 4).map(h => `<li>${who(h.id)}<span><b>${h.gol}</b> gol · <a class="muted small" href="#/partita/${h.m.id}">${fmtDay(h.m)}</a></span></li>`).join('')}</ul>` : ''}`
+    : '<p class="muted small">Ancora nessun gol segnato.</p>';
+  const sk = streaks(S);
+  const block = (icon, title, key, unit, skKey, skLabel) => `<section class="card rec"><h3 class="sec">${icon} ${title}</h3>${list(topTies(all, key), key, unit)}
+      ${(() => { const t = topTies(sk, skKey, 1); return t.length ? `<p class="rec-streak">${skLabel}: <b>${t[0][skKey]}</b> di fila — ${t.map(x => who(x.id)).join(', ')}</p>` : ''; })()}</section>`;
+  return `<div class="toolbar"><h1 class="page-title">📈 Statistiche</h1></div>
+    <p class="muted small">Stagione in corso. Con l'archiviazione della stagione i record ripartono da zero.</p>
+    <section class="card rec"><h3 class="sec">🏅 Giocatore del mese</h3>${mese}</section>
+    <section class="card rec"><h3 class="sec">⚽ Record di gol in una partita</h3>${golRec}</section>
+    ${block('👥', 'Presenze', 'pres', 'presenze', 'pres', 'Serie di presenze più lunga')}
+    ${block('✅', 'Vittorie', 'v', 'vittorie', 'v', 'Serie di vittorie più lunga')}
+    ${block('❌', 'Sconfitte', 'p', 'sconfitte', 'p', 'Serie di sconfitte più lunga')}`;
+}
+
 const monthsWon = id => seasonMonths().filter(ym => ym < curYm()).filter(ym => monthlyBest(S, S.settings, ym)?.winners.some(w => w.id === id));
 
 function viewClassifiche() {
@@ -383,7 +442,6 @@ function viewClassifiche() {
       <b>MVP</b> = premi di migliore in campo ricevuti (uno per squadra a partita), più eventuali bonus/malus degli admin.
       A parità è davanti chi ha la % di presenze più alta, poi chi ha più vittorie, più pareggi e meno sconfitte. Nessuno sbarramento.${legend}</div>` : '';
   return `<div class="toolbar"><h1 class="page-title">Classifiche</h1></div>
-    ${monthCard()}
     <div class="tabs">${Object.entries(RANK_INFO).map(([k, v]) => `<button class="${ui.rank === k ? 'on' : ''}" data-act="rank" data-v="${k}">${v.icon} ${v.title}</button>`).join('')}</div>
     <div class="card table-card">
       ${rows.length ? `<table class="rank r-${ui.rank}"><thead><tr><th>#</th><th class="l">Giocatore</th>${info.valInCols ? '' : `<th>${info.unit === 'pt' ? 'Pt' : 'MVP'}</th>`}${info.headers.map(h => `<th>${h}</th>`).join('')}</tr></thead>
@@ -744,7 +802,7 @@ function render() {
   const adminOnly = fn => (S.isAdmin ? fn() : viewAdmin());
   const html = {
     partite: viewPartite, partita: () => viewPartita(arg), classifiche: viewClassifiche,
-    giocatori: viewGiocatori, giocatore: () => viewGiocatore(arg), albo: viewAlbo, cassa: viewCassa, notifiche: viewNotifiche,
+    giocatori: viewGiocatori, giocatore: () => viewGiocatore(arg), statistiche: viewStatistiche, albo: viewAlbo, cassa: viewCassa, notifiche: viewNotifiche,
     admin: () => !arg ? viewAdmin() : adminOnly({
       giocatori: viewAdminGiocatori, punti: viewAdminPunti, impostazioni: viewAdminImpostazioni, notifiche: viewAdminNotifiche, cassa: viewAdminCassa,
       partita: () => viewAdminPartita(arg2 || 'nuova')
