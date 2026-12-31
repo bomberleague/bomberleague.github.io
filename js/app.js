@@ -1,7 +1,8 @@
 import { createStore, kickoffOf, opensOf, closesOf } from './store.js';
 import { generaCommento } from './commento.js';
 import { NOTIFY_TYPES, compose, matchVars, render as renderTpl, paypalLink } from './notify.js';
-import { mergeSettings, computePlayerStats, computeRankings, matchScore, RANK_INFO, criteriaText } from './stats.js';
+import { mergeSettings, computePlayerStats, computeRankings, matchScore, RANK_INFO, criteriaText, monthlyBest, ymLabel, prevYm, curYm } from './stats.js';
+import { makeResultCard } from './card.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const view = $('#view');
@@ -299,10 +300,30 @@ function viewPartita(id) {
         ${paypalLink(S.settings) ? `<a class="btn btn-pp sm" href="${esc(paypalLink(S.settings))}" target="_blank" rel="noopener">Paga con PayPal</a>` : ''}</div>` : ''}
       <p class="muted small">Le squadre le fanno gli admin 😉</p>
     </section>` : ''}
-    <div class="share-row"><button type="button" class="btn btn-wa" data-act="share" data-m="${m.id}">${WA_ICON} ${played ? 'Condividi il risultato' : 'Condividi la partita'}</button></div>
+    <div class="share-row"><button type="button" class="btn btn-wa" data-act="share" data-m="${m.id}">${WA_ICON} ${played ? 'Condividi il risultato' : 'Condividi la partita'}</button>
+      ${played ? `<button type="button" class="btn ghost" data-act="card" data-m="${m.id}">📸 Card risultato</button>`
+        : m.status === 'da_disputare' && kickoffOf(m) > new Date() ? `<button type="button" class="btn ghost" data-act="cal" data-m="${m.id}">📅 Aggiungi al calendario</button>` : ''}</div>
     ${S.isAdmin ? `<div class="admin-row"><a class="btn btn-gold" href="#/admin/partita/${m.id}">✏️ Modifica</a>
       <button class="btn btn-red" data-act="delmatch" data-id="${m.id}">🗑 Elimina</button></div>` : ''}`;
 }
+
+// ------------------------------------------------------------ giocatore del mese
+const fmtMedia = v => (+v).toFixed(2).replace('.', ',');
+const winnersText = r => r.winners.map(w => `<a href="#/giocatore/${w.id}">${pLabel(w.id)}</a>`).join(' e ');
+function seasonMonths() { return [...new Set(S.matches.filter(m => m.status === 'disputata' && m.season === season()).map(m => String(m.date).slice(0, 7)))].sort(); }
+function monthCard() {
+  const months = seasonMonths(); if (!months.length) return '';
+  const cur = curYm(), done = months.filter(ym => ym < cur), last = done.length ? monthlyBest(S, S.settings, done[done.length - 1]) : null;
+  const live = months.includes(cur) ? monthlyBest(S, S.settings, cur) : null;
+  if (!last && !live) return '';
+  const w0 = last?.winners[0];
+  return `<div class="card month-card">
+    ${last ? `<div class="mc-main"><span class="mc-ico">🏅</span><div><small>Giocatore di ${ymLabel(last.ym).split(' ')[0]}</small>
+      <b>${winnersText(last)}</b><span class="muted small">media ${fmtMedia(w0.media)} · ${w0.pg} partite su ${last.matches}</span></div></div>` : ''}
+    ${live ? `<p class="muted small mc-live">📈 In testa a ${ymLabel(cur).split(' ')[0]}: ${winnersText(live)} (media ${fmtMedia(live.winners[0].media)})</p>` : ''}
+  </div>`;
+}
+const monthsWon = id => seasonMonths().filter(ym => ym < curYm()).filter(ym => monthlyBest(S, S.settings, ym)?.winners.some(w => w.id === id));
 
 function viewClassifiche() {
   const sea = season();
@@ -362,6 +383,7 @@ function viewClassifiche() {
       <b>MVP</b> = premi di migliore in campo ricevuti (uno per squadra a partita), più eventuali bonus/malus degli admin.
       A parità è davanti chi ha la % di presenze più alta, poi chi ha più vittorie, più pareggi e meno sconfitte. Nessuno sbarramento.${legend}</div>` : '';
   return `<div class="toolbar"><h1 class="page-title">Classifiche</h1></div>
+    ${monthCard()}
     <div class="tabs">${Object.entries(RANK_INFO).map(([k, v]) => `<button class="${ui.rank === k ? 'on' : ''}" data-act="rank" data-v="${k}">${v.icon} ${v.title}</button>`).join('')}</div>
     <div class="card table-card">
       ${rows.length ? `<table class="rank r-${ui.rank}"><thead><tr><th>#</th><th class="l">Giocatore</th>${info.valInCols ? '' : `<th>${info.unit === 'pt' ? 'Pt' : 'MVP'}</th>`}${info.headers.map(h => `<th>${h}</th>`).join('')}</tr></thead>
@@ -426,7 +448,8 @@ function viewGiocatore(id) {
   const hist = [...st.history].sort((a, b) => byDesc(a.match, b.match));
   return `<a class="back" href="#/giocatori">‹ Giocatori</a>
     <div class="card phead">${p?.photo ? photoBox(p) : `<div class="avatar xl shirtnum">${esc(pNum(id)) || '–'}</div>`}
-      <div><h1 class="page-title nm">${esc(p?.name || 'Giocatore eliminato')}</h1>${p?.role === 'portiere' ? '<span class="badge soon">🧤 Portiere</span>' : '<span class="badge off">Giocatore svincolato</span>'}</div></div>
+      <div><h1 class="page-title nm">${esc(p?.name || 'Giocatore eliminato')}</h1>${p?.role === 'portiere' ? '<span class="badge soon">🧤 Portiere</span>' : '<span class="badge off">Giocatore svincolato</span>'}
+      ${(() => { const mw = monthsWon(id); return mw.length ? `<div class="mwon">🏅 Giocatore del mese: ${mw.map(ym => ymLabel(ym).split(' ')[0]).join(', ')}</div>` : ''; })()}</div></div>
     <div class="tiles">
       ${tile(st.pres, 'Presenze')}${tile(st.gol, 'Gol')}${tile(st.pres ? (st.gol / st.pres).toFixed(2) : '0', 'Media gol')}${tile(st.mvp, 'MVP')}
       ${tile(st.v, 'Vittorie')}${tile(st.n, 'Pareggi')}${tile(st.p, 'Sconfitte')}${tile(st.pres ? Math.round(st.v / st.pres * 100) + '%' : '-', '% vittorie')}
@@ -870,6 +893,39 @@ const actions = {
     delete keys[mid]; LS.set('bl_mykeys', keys);
     const mine = LS.get('bl_mybookings', {}); delete mine[mid]; LS.set('bl_mybookings', mine);
     toast('Prenotazione annullata'); render();
+  },
+  async card(t) {
+    const m = S.matches.find(x => x.id === t.dataset.m); if (!m) return;
+    toast('Preparo la card…');
+    let blob;
+    try { blob = await makeResultCard(m, id => { const p = S.players.find(x => x.id === id); return { name: p?.name || '?', number: p?.number ?? '' }; }); }
+    catch { return toast('Non sono riuscito a creare l\'immagine'); }
+    const file = new File([blob], `bomber-league-${m.date}.png`, { type: 'image/png' }), url = URL.createObjectURL(blob);
+    const canShare = !!navigator.canShare?.({ files: [file] });
+    const ok = await modal({ title: '📸 Card risultato', ok: canShare ? 'Condividi' : 'Scarica', html: `<img src="${url}" alt="Card risultato" class="card-preview">
+      <p class="muted small">${canShare ? 'Condividila su WhatsApp, Instagram o salvala in galleria.' : 'Scaricala e condividila dove vuoi (o tieni premuto sull\'immagine per salvarla).'}</p>` });
+    if (ok) {
+      if (canShare) { try { await navigator.share({ files: [file], title: 'Bomber League' }); } catch (e) { if (e?.name !== 'AbortError') toast('Condivisione non riuscita'); } }
+      else { const a = document.createElement('a'); a.href = url; a.download = file.name; document.body.append(a); a.click(); a.remove(); }
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 60e3);
+  },
+  async cal(t) {
+    const m = S.matches.find(x => x.id === t.dataset.m); if (!m) return;
+    const start = kickoffOf(m), end = new Date(start.getTime() + 3600e3);
+    const z = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const site = /github\.io$/.test(location.hostname) ? `${location.origin}${location.pathname}#/partita/${m.id}` : '';
+    const title = '⚽ Bomber League – calciotto', desc = `Partita del ${fmtDay(m)} alle ${m.time}.${site ? '\n' + site : ''}`;
+    const gcal = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(title)}&dates=${z(start)}/${z(end)}&details=${encodeURIComponent(desc)}`;
+    const esc2 = v => v.replace(/[\\,;]/g, c => '\\' + c).replace(/\n/g, '\\n');
+    const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Bomber League//IT', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT', `UID:${m.id}@bomberleague`, `DTSTAMP:${z(new Date())}`,
+      `DTSTART:${z(start)}`, `DTEND:${z(end)}`, `SUMMARY:${esc2(title)}`, `DESCRIPTION:${esc2(desc)}`, ...(site ? [`URL:${site}`] : []),
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Tra 2 ore si gioca!', 'TRIGGER:-PT2H', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    const icsUrl = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+    await modal({ title: '📅 Aggiungi al calendario', ok: 'Chiudi', html: `<p class="muted small">${esc(fmtDay(m))} alle ${esc(m.time)} · promemoria 2 ore prima</p>
+      <div class="cal-btns"><a class="btn btn-gold" href="${gcal}" target="_blank" rel="noopener">Google Calendar</a>
+      <a class="btn ghost" href="${icsUrl}" download="bomber-league-${m.date}.ics">iPhone / altri calendari (.ics)</a></div>` });
+    setTimeout(() => URL.revokeObjectURL(icsUrl), 60e3);
   },
   async share(t) {
     const m = S.matches.find(x => x.id === t.dataset.m); if (!m) return;

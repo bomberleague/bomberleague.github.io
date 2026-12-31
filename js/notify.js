@@ -11,6 +11,7 @@ export const NOTIFY_TYPES = {
   promosso: { label: 'Posto liberato (lista d\'attesa)', icon: '🎉', when: 'Automatica, a chi passa dalla lista d\'attesa alla squadra perché qualcuno ha annullato.', vars: ['nome', 'giorno', 'data', 'ora'] },
   votoAperto: { label: 'Votazioni aperte', icon: '🗳️', when: 'Automatica, quando gli admin salvano il risultato: a chi ha giocato, dal telefono con cui si è prenotato.', vars: ['nome', 'giorno', 'data', 'chiusura', 'risultato'] },
   pagelle: { label: 'Pagelle pubblicate', icon: '⭐', when: 'Automatica, a tutti, quando si chiude la votazione (24 ore dopo la partita) ed escono i voti.', vars: ['giorno', 'data', 'risultato'] },
+  mese: { label: 'Giocatore del mese', icon: '🏅', when: 'Automatica, il 1° del mese alle 10, a tutti: il giocatore con la media migliore del mese precedente (almeno 2 partite nel mese e metà delle presenze).', vars: ['nome', 'mese', 'media', 'pg'] },
   formazioni: { label: 'Formazione squadre', icon: '👕', when: 'Manuale: dagli admin, salvando la partita con "Invia formazioni".', vars: ['giorno', 'data', 'ora', 'bianchi', 'blu'] },
   paypal: { label: 'Promemoria quota PayPal', icon: '💶', when: 'Automatica, il giorno della partita all\'orario scelto, solo a chi si è prenotato scegliendo PayPal.', vars: ['nome', 'quota', 'link', 'giorno', 'data', 'ora'] },
   aggiornamento: { label: 'Aggiornamento partite', icon: '📣', when: 'Manuale: dagli admin, salvando la partita con "Invia aggiornamento".', vars: ['giorno', 'data', 'ora', 'risultato', 'commento', 'note'] }
@@ -46,7 +47,9 @@ export function matchVars(m, ctx) {
     posti: Math.max(0, max - list.length), prenotati: list.length,
     bianchi: team(m.white), blu: team(m.blue),
     risultato: m.status === 'disputata' ? `Risultato: BIANCHI ${w} – ${b} BLU` : 'Partita da disputare',
-    chiusura, note: m.notes || '', commento: m.commento || '', quota: ctx.settings.fieldFee || (+String(ctx.settings.paypal?.amount || '').replace(',', '.') > 0 ? `€ ${ctx.settings.paypal.amount}` : 'campo'), link: paypalLink(ctx.settings), nome: ctx.nome || ''
+    chiusura, note: m.notes || '', commento: m.commento || '', quota: ctx.settings.fieldFee || (+String(ctx.settings.paypal?.amount || '').replace(',', '.') > 0 ? `€ ${ctx.settings.paypal.amount}` : 'campo'), link: paypalLink(ctx.settings), nome: ctx.nome || '',
+    // giocatore del mese (valori d'esempio per l'anteprima; lo script mette quelli veri)
+    mese: ctx.mese || 'dicembre', media: ctx.media || '2,40', pg: ctx.pg || '4'
   };
 }
 

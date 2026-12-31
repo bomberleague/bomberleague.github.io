@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS = {
   paypal: { link: '', amount: '', time: '12:00' },
   notify: {
     apertura: { on: true, title: 'Prenotazioni aperte! ⚽', body: 'Si gioca {giorno} {data} alle {ora}. Prenota il tuo posto: ancora {posti} posti liberi.' },
+    mese: { on: true, title: '🏅 Giocatore del mese', body: '{nome} è il giocatore di {mese}: media {media} in {pg} partite. Complimenti!' },
     promemoria: { on: true, daysBefore: 0, time: '18:00', title: 'Oggi si gioca! ⚽', body: 'Ciao {nome}, ci vediamo {giorno} alle {ora}. Non mancare!' },
     promosso: { on: true, title: 'Sei dentro! 🎉', body: 'Ciao {nome}, si è liberato un posto per {giorno} {data} alle {ora}: dalla lista d\'attesa passi in squadra!' },
     votoAperto: { on: true, title: 'Dai i voti ai compagni ⭐', body: 'Ciao {nome}, com\'è andata {giorno}? Dai un voto da 1 a 5 a chi ha giocato, in forma anonima. Hai tempo fino a {chiusura}.' },
@@ -197,3 +198,19 @@ export function criteriaText(rank, P) {
   }
   return '';
 }
+
+// ---- giocatore del mese: media punti migliore (classifica Giocatori) nelle partite del mese "AAAA-MM".
+// Servono almeno 2 partite nel mese e almeno metà delle presenze. A pari merito (stessi spareggi) vincono in più.
+export function monthlyBest(state, settings, ym) {
+  const matches = (state.matches || []).filter(m => m.status === 'disputata' && String(m.date || '').startsWith(ym));
+  if (matches.length < 2) return null;
+  const R = computeRankings({ ...state, matches, adjustments: [] }, null, { ...settings, minPresence: 50 });
+  const ok = R.giocatori.filter(x => x.ok && x.cols[0] >= 2);
+  if (!ok.length) return null;
+  const top = ok.filter(x => x.pos === ok[0].pos);
+  return { ym, matches: matches.length, winners: top.map(x => ({ id: x.id, name: x.name, media: +x.val, pg: +x.cols[0] })) };
+}
+export const MESI_IT = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+export const ymLabel = ym => { const [y, mo] = ym.split('-').map(Number); return `${MESI_IT[mo - 1]} ${y}`; };
+export const prevYm = (d = new Date()) => { const p = new Date(d.getFullYear(), d.getMonth() - 1, 1); return `${p.getFullYear()}-${String(p.getMonth() + 1).padStart(2, '0')}`; };
+export const curYm = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
