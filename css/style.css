@@ -572,3 +572,13 @@ nav.mainnav a { white-space: nowrap; }
 .sq-card .team li small{white-space:nowrap;font-size:.7rem}
 .sq-new{font-style:normal;font-size:.65rem;padding:1px 5px;border-radius:6px;background:rgba(255,200,0,.18);color:#ffd34d}
 .sq-auto{margin:0 0 10px}
+
+/* meteo */
+.wx-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.wx-ico{font-size:2.6rem;line-height:1}
+.wx-main{display:flex;flex-direction:column;flex:1;min-width:110px}
+.wx-main b{font-size:1.8rem;line-height:1}
+.wx-det{display:flex;gap:14px;list-style:none;margin:0;padding:0}
+.wx-det li{display:flex;flex-direction:column;align-items:center;font-size:.85rem}
+.wx-det small{font-size:.7rem;opacity:.7}
+.wx-tip{margin:8px 0 4px;padding:6px 10px;border-radius:8px;background:rgba(255,211,77,.12)}
