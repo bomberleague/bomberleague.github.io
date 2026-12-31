@@ -7,7 +7,7 @@ const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'lug
 export const NOTIFY_TYPES = {
   apertura: { label: 'Apertura prenotazioni', icon: '🟢', when: 'Automatica, il sabato prima della partita all\'orario di apertura.', vars: ['giorno', 'data', 'ora', 'posti', 'prenotati'] },
   chiusura: { label: 'Chiusura prenotazioni', icon: '🔒', when: 'Automatica, quando la lista è completa o alla chiusura delle prenotazioni.', vars: ['giorno', 'data', 'ora', 'prenotati', 'posti'] },
-  promemoria: { label: 'Promemoria partita', icon: '⏰', when: 'Automatica, il giorno della partita all\'orario scelto, a chi è in squadra (non in lista d\'attesa).', vars: ['nome', 'giorno', 'data', 'ora', 'quota'] },
+  promemoria: { label: 'Promemoria partita', icon: '⏰', when: 'Automatica, nel giorno e all\'orario scelti, a chi è in squadra (non in lista d\'attesa).', vars: ['nome', 'giorno', 'data', 'ora', 'quota'] },
   promosso: { label: 'Posto liberato (lista d\'attesa)', icon: '🎉', when: 'Automatica, a chi passa dalla lista d\'attesa alla squadra perché qualcuno ha annullato.', vars: ['nome', 'giorno', 'data', 'ora'] },
   votoAperto: { label: 'Votazioni aperte', icon: '🗳️', when: 'Automatica, quando gli admin salvano il risultato: a chi ha giocato, dal telefono con cui si è prenotato.', vars: ['nome', 'giorno', 'data', 'chiusura', 'risultato'] },
   pagelle: { label: 'Pagelle pubblicate', icon: '⭐', when: 'Automatica, a tutti, quando si chiude la votazione (24 ore dopo la partita) ed escono i voti.', vars: ['giorno', 'data', 'risultato'] },

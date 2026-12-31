@@ -697,7 +697,10 @@ function viewAdminNotifiche() {
       <div class="nhead"><h3 class="sec">${t.icon} ${t.label}</h3>
         <label class="switch"><input type="checkbox" data-n="notify.${k}.on" ${c.on ? 'checked' : ''}><span></span></label></div>
       <p class="muted small">${t.when}</p>
-      ${k === 'promemoria' ? `<label>Orario di invio (giorno della partita)<input type="time" data-n="notify.promemoria.time" value="${esc(c.time || '18:00')}"></label>` : ''}
+      ${k === 'promemoria' ? `<div class="grid-form"><label>Quando<select class="sel" data-n="notify.promemoria.daysBefore">${[['0', 'Il giorno della partita'], ['1', 'Il giorno prima'], ['2', '2 giorni prima'], ['3', '3 giorni prima']]
+        .map(([v, l]) => `<option value="${v}" ${String(c.daysBefore ?? 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label>Alle ore<input type="time" data-n="notify.promemoria.time" value="${esc(c.time || '18:00')}"></label></div>
+        <p class="muted small">Dalle 0 alle 7 le notifiche sono in pausa: scegli un orario di giorno.${+(c.daysBefore || 0) ? ' Ricordati di adattare il titolo (es. "Domani si gioca!").' : ''}</p>` : ''}
       <label>Titolo<input data-n="notify.${k}.title" value="${esc(c.title)}" maxlength="80"></label>
       <label>Messaggio<textarea data-n="notify.${k}.body" rows="3" maxlength="400">${esc(c.body)}</textarea></label>
       <div class="chips">${t.vars.map(x => `<button type="button" class="chipbtn" data-act="ins" data-k="${k}" data-v="{${x}}">{${x}}</button>`).join('')}</div>
