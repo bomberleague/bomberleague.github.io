@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS = {
     apertura: { on: true, title: 'Prenotazioni aperte! ⚽', body: 'Si gioca {giorno} {data} alle {ora}. Prenota il tuo posto: ancora {posti} posti liberi.' },
     mese: { on: true, title: '🏅 Giocatore del mese', body: '{nome} è il giocatore di {mese}: media {media} in {pg} partite. Complimenti!' },
     promemoria: { on: true, daysBefore: 0, time: '18:00', title: 'Oggi si gioca! ⚽', body: 'Ciao {nome}, ci vediamo {giorno} alle {ora}. Non mancare!' },
+    squadre: { on: true, daysBefore: 1, time: '20:00', title: '⚖️ Squadre consigliate · {giorno} {data}', body: '⚪ BIANCHI: {bianchi}\n🔵 BLU: {blu}\nEquilibrio stimato {equilibrio}. Tocca per vederle e applicarle.' },
     promosso: { on: true, title: 'Sei dentro! 🎉', body: 'Ciao {nome}, si è liberato un posto per {giorno} {data} alle {ora}: dalla lista d\'attesa passi in squadra!' },
     votoAperto: { on: true, title: 'Dai i voti ai compagni ⭐', body: 'Ciao {nome}, com\'è andata {giorno}? Dai un voto da 1 a 5 a chi ha giocato, in forma anonima. Hai tempo fino a {chiusura}.' },
     pagelle: { on: true, title: 'Pagelle pubblicate ⭐', body: 'Sono uscite le pagelle di {giorno} {data}. {risultato}. Scopri chi ha preso il voto più alto!' },
@@ -214,3 +215,63 @@ export const MESI_IT = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giu
 export const ymLabel = ym => { const [y, mo] = ym.split('-').map(Number); return `${MESI_IT[mo - 1]} ${y}`; };
 export const prevYm = (d = new Date()) => { const p = new Date(d.getFullYear(), d.getMonth() - 1, 1); return `${p.getFullYear()}-${String(p.getMonth() + 1).padStart(2, '0')}`; };
 export const curYm = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+// ---- squadre equilibrate (suggerimento per gli admin) ----
+// Forza di ogni giocatore da TUTTE le partite giocate: vittorie (55%), gol a partita (30%), MVP (15%).
+// Chi ha poche partite viene "avvicinato" alla media (3 partite virtuali nella media): i nuovi partono dalla media.
+export const normName = s => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+export function playerRatings(state) {
+  const st = computePlayerStats(state, null), rows = Object.values(st);
+  const pres = rows.reduce((a, r) => a + r.pres, 0) || 1;
+  const G = rows.reduce((a, r) => a + r.gol, 0) / pres || 0.5, M = rows.reduce((a, r) => a + r.mvp, 0) / pres || 0.1, K = 3;
+  const rate = r => {
+    const pg = r?.pres || 0;
+    const win = ((r?.v || 0) + 0.5 * (r?.n || 0) + 0.5 * K) / (pg + K);
+    const gpg = ((r?.gol || 0) + K * G) / (pg + K), mpg = ((r?.mvp || 0) + K * M) / (pg + K);
+    return 100 * (0.55 * win + 0.30 * Math.min(1, gpg / (2.5 * G)) + 0.15 * Math.min(1, mpg / (3 * M)));
+  };
+  return { of: id => rate(st[id]), pg: id => st[id]?.pres || 0, base: rate(null) };
+}
+// names = nomi dei prenotati in squadra (non la lista d'attesa)
+export function balanceTeams(state, names) {
+  const R = playerRatings(state), players = state.players || [];
+  const find = name => {
+    const n = normName(name);
+    return players.find(p => normName(p.name) === n) || players.find(p => normName(p.name).startsWith(n + ' ') || n.startsWith(normName(p.name) + ' '));
+  };
+  const seen = new Set(), list = [];
+  for (const name of names) {
+    const p = find(name);
+    const key = p ? p.id : 'n:' + normName(name);
+    if (!normName(name) || seen.has(key)) continue;
+    seen.add(key);
+    list.push({ id: p?.id || '', name: p?.name || String(name).trim(), gk: p?.role === 'portiere', pg: p ? R.pg(p.id) : 0, r: p ? R.of(p.id) : R.base });
+  }
+  if (list.length < 4) return null;
+  list.sort((a, b) => b.r - a.r || a.name.localeCompare(b.name));
+  const W = [], B = [], cap = Math.ceil(list.length / 2);
+  const sum = t => t.reduce((a, x) => a + x.r, 0);
+  // portieri di ruolo: uno per parte (i primi due)
+  const gks = list.filter(x => x.gk).slice(0, 2);
+  if (gks.length === 2) { W.push(gks[0]); B.push(gks[1]); }
+  for (const x of list) {
+    if (W.includes(x) || B.includes(x)) continue;
+    const toW = W.length < cap && (B.length >= list.length - cap || sum(W) <= sum(B));
+    (toW ? W : B).push(x);
+  }
+  // scambi a coppie finché migliorano l'equilibrio (i portieri restano dove sono)
+  const fixed = new Set(gks.length === 2 ? gks : []);
+  for (let it = 0; it < 200; it++) {
+    const d = sum(W) - sum(B); let best = null, bestD = Math.abs(d) - 1e-9;
+    for (let i = 0; i < W.length; i++) for (let j = 0; j < B.length; j++) {
+      if (fixed.has(W[i]) || fixed.has(B[j])) continue;
+      const nd = Math.abs(d - 2 * (W[i].r - B[j].r));
+      if (nd < bestD) { bestD = nd; best = [i, j]; }
+    }
+    if (!best) break;
+    const [i, j] = best; [W[i], B[j]] = [B[j], W[i]];
+  }
+  const ord = t => t.sort((a, b) => b.gk - a.gk || b.r - a.r);
+  const sw = sum(W), sb = sum(B), pw = Math.round(sw / (sw + sb) * 100);
+  return { white: ord(W), blue: ord(B), sw, sb, pw, pb: 100 - pw, equilibrio: `${pw}% – ${100 - pw}%` };
+}

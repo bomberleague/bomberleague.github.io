@@ -65,9 +65,17 @@ async function firebaseStore(onChange) {
     const v = {}; s.docs.forEach(d => { v[d.id] = d.data(); }); emit('votes', { votes: v });
   }, onErr('votes'));
   fs.onSnapshot(fs.doc(db, 'config', 'settings'), d => emit('settings', { settings: d.exists() ? d.data() : {} }), onErr('settings'));
+  // telefono di un admin: registrato a parte, così riceve anche le notifiche riservate agli admin (squadre consigliate)
+  let adminEmail = '';
+  async function registerAdminDevice() {
+    let token = null; try { token = localStorage.getItem('bl_token'); } catch { /* */ }
+    if (adminEmail && token) await fs.setDoc(fs.doc(db, 'adminDevices', token), { token, email: adminEmail, updatedAt: Date.now() }).catch(e => console.warn(e));
+  }
   au.onAuthStateChanged(auth, u => {
-    const email = (u?.email || '').toLowerCase();
-    emit(null, { user: u ? { email, name: u.displayName || email } : null, isAdmin: !!u && admins.includes(email) });
+    const email = (u?.email || '').toLowerCase(), isAdmin = !!u && admins.includes(email);
+    adminEmail = isAdmin ? email : '';
+    emit(null, { user: u ? { email, name: u.displayName || email } : null, isAdmin });
+    registerAdminDevice();
   });
   au.getRedirectResult(auth).catch(e => console.warn(e));
   // collega il dispositivo alla prenotazione (serve per promemoria partita, PayPal e avviso posto liberato)
@@ -182,6 +190,7 @@ async function firebaseStore(onChange) {
       const token = await m.getToken(m.getMessaging(app), { vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
       await fs.setDoc(fs.doc(db, 'subscribers', token), { token, createdAt: Date.now(), ua: navigator.userAgent.slice(0, 120) });
       try { localStorage.setItem('bl_token', token); } catch { /* */ }
+      await registerAdminDevice();
       return 'ok';
     }
   };

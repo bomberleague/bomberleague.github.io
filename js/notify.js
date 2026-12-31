@@ -8,6 +8,7 @@ export const NOTIFY_TYPES = {
   apertura: { label: 'Apertura prenotazioni', icon: '🟢', when: 'Automatica, il sabato prima della partita all\'orario di apertura.', vars: ['giorno', 'data', 'ora', 'posti', 'prenotati'] },
   chiusura: { label: 'Chiusura prenotazioni', icon: '🔒', when: 'Automatica, quando la lista è completa o alla chiusura delle prenotazioni.', vars: ['giorno', 'data', 'ora', 'prenotati', 'posti'] },
   promemoria: { label: 'Promemoria partita', icon: '⏰', when: 'Automatica, nel giorno e all\'orario scelti, a chi è in squadra (non in lista d\'attesa).', vars: ['nome', 'giorno', 'data', 'ora', 'quota'] },
+  squadre: { label: 'Squadre consigliate (solo admin)', icon: '⚖️', admin: true, when: 'Automatica, nel giorno e all\'orario scelti, solo ai telefoni degli admin: squadre equilibrate calcolate sui prenotati e sulle statistiche di ogni giocatore.', vars: ['giorno', 'data', 'ora', 'bianchi', 'blu', 'equilibrio'] },
   promosso: { label: 'Posto liberato (lista d\'attesa)', icon: '🎉', when: 'Automatica, a chi passa dalla lista d\'attesa alla squadra perché qualcuno ha annullato.', vars: ['nome', 'giorno', 'data', 'ora'] },
   votoAperto: { label: 'Votazioni aperte', icon: '🗳️', when: 'Automatica, quando gli admin salvano il risultato: a chi ha giocato, dal telefono con cui si è prenotato.', vars: ['nome', 'giorno', 'data', 'chiusura', 'risultato'] },
   pagelle: { label: 'Pagelle pubblicate', icon: '⭐', when: 'Automatica, a tutti, quando si chiude la votazione (24 ore dopo la partita) ed escono i voti.', vars: ['giorno', 'data', 'risultato'] },
@@ -45,7 +46,7 @@ export function matchVars(m, ctx) {
   return {
     giorno: GIORNI[d.getDay()], data: `${d.getDate()} ${MESI[d.getMonth()]}`, ora: m.time || '21:00',
     posti: Math.max(0, max - list.length), prenotati: list.length,
-    bianchi: team(m.white), blu: team(m.blue),
+    bianchi: ctx.bianchi ?? team(m.white), blu: ctx.blu ?? team(m.blue), equilibrio: ctx.equilibrio || '50% – 50%',
     risultato: m.status === 'disputata' ? `Risultato: BIANCHI ${w} – ${b} BLU` : 'Partita da disputare',
     chiusura, note: m.notes || '', commento: m.commento || '', quota: ctx.settings.fieldFee || (+String(ctx.settings.paypal?.amount || '').replace(',', '.') > 0 ? `€ ${ctx.settings.paypal.amount}` : 'campo'), link: paypalLink(ctx.settings), nome: ctx.nome || '',
     // giocatore del mese (valori d'esempio per l'anteprima; lo script mette quelli veri)

@@ -1,7 +1,7 @@
 import { createStore, kickoffOf, opensOf, closesOf } from './store.js';
 import { generaCommento } from './commento.js';
 import { NOTIFY_TYPES, compose, matchVars, render as renderTpl, paypalLink } from './notify.js';
-import { mergeSettings, computePlayerStats, computeRankings, matchScore, RANK_INFO, criteriaText, monthlyBest, ymLabel, prevYm, curYm } from './stats.js';
+import { mergeSettings, computePlayerStats, computeRankings, matchScore, RANK_INFO, criteriaText, monthlyBest, ymLabel, prevYm, curYm, balanceTeams } from './stats.js';
 import { makeResultCard } from './card.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -248,6 +248,31 @@ function voteSection(m, titolari) {
   </section>`;
 }
 
+// ------------------------------------------------------------ squadre equilibrate (solo admin)
+const suggestFor = m => balanceTeams({ players: S.players, matches: S.matches }, (S.bookings[m.id] || []).slice(0, maxTotal()).map(e => e.name));
+const sqNames = t => t.map(x => x.name + (x.gk ? ' 🧤' : '')).join(', ');
+function suggestCard(m) {
+  const sq = suggestFor(m);
+  if (!sq) return `<section class="card sq-card"><h3 class="sec">⚖️ Squadre consigliate</h3>
+    <p class="muted small">Servono almeno 4 prenotati per proporre le squadre.</p></section>`;
+  const col = (t, s) => `<div class="team ${s}"><h4>${s === 'w' ? 'BIANCHI' : 'BLU'} <small>${t.length}</small></h4><ul>${t.map(x =>
+    `<li><span>${x.id ? `<a href="#/giocatore/${x.id}">${esc(x.name)}</a>` : esc(x.name)}${x.gk ? ' 🧤' : ''}${x.id ? '' : ' <i class="sq-new" title="Non è in rosa">nuovo</i>'}</span>
+    <small class="muted" title="Forza stimata · partite giocate">${Math.round(x.r)} · ${x.pg}pg</small></li>`).join('')}</ul></div>`;
+  const nuovi = [...sq.white, ...sq.blue].filter(x => !x.id).length;
+  return `<section class="card sq-card"><h3 class="sec">⚖️ Squadre consigliate</h3>
+    <div class="sq-bal"><b>${sq.pw}%</b><div class="vs-bar"><span class="vw" style="width:${sq.pw}%"></span><span class="vb" style="width:${sq.pb}%"></span></div><b>${sq.pb}%</b></div>
+    <div class="teams">${col(sq.white, 'w')}${col(sq.blue, 'b')}</div>
+    <p class="muted small">Calcolate sui prenotati in squadra in base a vittorie, gol e MVP di tutte le partite giocate. Chi ha giocato poco, o non è in rosa, parte dalla media. Si aggiornano da sole se cambia la lista. Le vedono solo gli admin.</p>
+    ${nuovi ? `<p class="muted small">⚠️ ${nuovi} prenotat${nuovi === 1 ? 'o non è' : 'i non sono'} in rosa: crealo dalla pagina di modifica per poterlo assegnare.</p>` : ''}
+    <button type="button" class="btn btn-gold block" data-act="applysq" data-m="${m.id}">✅ Usa queste squadre</button></section>`;
+}
+function applySuggestion(d, sq) {
+  for (const [k, t] of [['white', sq.white], ['blue', sq.blue]]) {
+    const ids = t.filter(x => x.id).map(x => x.id);
+    d[k] = { ...(d[k] || emptyTeam()), players: ids, goalkeeper: t.find(x => x.gk && x.id)?.id || '' };
+  }
+}
+
 function viewPartita(id) {
   const m = S.matches.find(x => x.id === id);
   if (!m) return empty('Partita non trovata.', '🤷');
@@ -279,6 +304,7 @@ function viewPartita(id) {
     <div class="teams">${teamCol(m, 'white')}${teamCol(m, 'blue')}</div>
     ${played && m.commento ? `<section class="card commento"><h3 class="sec">🎙️ Il commento</h3><p>${esc(m.commento)}</p></section>` : ''}
     ${played ? voteSection(m, titolari) : ''}
+    ${m.status === 'da_disputare' && S.isAdmin && kickoffOf(m) > new Date() ? suggestCard(m) : ''}
     ${m.status === 'da_disputare' ? `<section class="card">
       <h3 class="sec">Prenotazioni <span class="count">${titolari.length}/${max}</span></h3>
       <div class="progress"><i style="width:${Math.min(100, titolari.length / max * 100)}%"></i></div>
@@ -697,6 +723,7 @@ function viewAdminPartita(id) {
     ${unmatched.length ? `<div class="card"><h3 class="sec">Prenotati non in rosa</h3>${unmatched.map(e => `<div class="grow"><span>${esc(e.name)}</span>
       <button type="button" class="btn ghost sm" data-act="newfrombook" data-name="${esc(e.name)}">+ Crea giocatore</button></div>`).join('')}</div>` : ''}
     <div class="card"><h3 class="sec">Formazioni <small class="muted">${booked.length ? '★ = prenotato' : ''}</small></h3>
+      ${!played && booked.length >= 4 ? '<button type="button" class="btn ghost sm sq-auto" data-act="autosq">⚖️ Squadre equilibrate dai prenotati</button>' : ''}
       <div class="assign">${roster.map(p => { const sd = side(p.id); return `<div class="arow ${sd}"><span>${bookedNames.has(norm(p.name)) ? '★ ' : ''}${num(p.id)}${esc(p.name)}${p.role === 'portiere' ? ' 🧤' : ''}</span>
         <span class="tri"><button type="button" class="${sd === '' ? 'on' : ''}" data-act="assign" data-id="${p.id}" data-s="">–</button>
         <button type="button" class="w ${sd === 'white' ? 'on' : ''}" data-act="assign" data-id="${p.id}" data-s="white">BIA</button>
@@ -787,6 +814,7 @@ function sampleMatch() {
   return up.find(m => (m.white?.players || []).length) || up[0] || S.matches.slice().sort(byDesc)[0] ||
     { id: 'x', date: isoDate(new Date()), time: '21:00', status: 'da_disputare', white: emptyTeam(), blue: emptyTeam() };
 }
+const sqVars = m => { const sq = m.status === 'da_disputare' && suggestFor(m); return sq ? { bianchi: sqNames(sq.white), blu: sqNames(sq.blue), equilibrio: sq.equilibrio } : { bianchi: 'Marco, Luca, Paolo…', blu: 'Andrea, Gianni, Pietro…', equilibrio: '51% – 49%' }; };
 function viewAdminNotifiche() {
   if (!ndraft) ndraft = JSON.parse(JSON.stringify(S.settings));
   const s = ndraft, m = sampleMatch();
@@ -804,14 +832,14 @@ function viewAdminNotifiche() {
       <div class="nhead"><h3 class="sec">${t.icon} ${t.label}</h3>
         <label class="switch"><input type="checkbox" data-n="notify.${k}.on" ${c.on ? 'checked' : ''}><span></span></label></div>
       <p class="muted small">${t.when}</p>
-      ${k === 'promemoria' ? `<div class="grid-form"><label>Quando<select class="sel" data-n="notify.promemoria.daysBefore">${[['0', 'Il giorno della partita'], ['1', 'Il giorno prima'], ['2', '2 giorni prima'], ['3', '3 giorni prima']]
-        .map(([v, l]) => `<option value="${v}" ${String(c.daysBefore ?? 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        <label>Alle ore<input type="time" data-n="notify.promemoria.time" value="${esc(c.time || '18:00')}"></label></div>
-        <p class="muted small">Dalle 0 alle 7 le notifiche sono in pausa: scegli un orario di giorno.${+(c.daysBefore || 0) ? ' Ricordati di adattare il titolo (es. "Domani si gioca!").' : ''}</p>` : ''}
+      ${k === 'promemoria' || k === 'squadre' ? `<div class="grid-form"><label>Quando<select class="sel" data-n="notify.${k}.daysBefore">${[['0', 'Il giorno della partita'], ['1', 'Il giorno prima'], ['2', '2 giorni prima'], ['3', '3 giorni prima']]
+        .map(([v, l]) => `<option value="${v}" ${String(c.daysBefore ?? (k === 'squadre' ? 1 : 0)) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label>Alle ore<input type="time" data-n="notify.${k}.time" value="${esc(c.time || (k === 'squadre' ? '20:00' : '18:00'))}"></label></div>
+        <p class="muted small">Dalle 0 alle 7 le notifiche sono in pausa: scegli un orario di giorno.${k === 'promemoria' && +(c.daysBefore || 0) ? ' Ricordati di adattare il titolo (es. "Domani si gioca!").' : ''}${k === 'squadre' ? ` La ricevono i telefoni su cui un admin ha fatto l'accesso e attivato le notifiche${LS.get('bl_notif') ? ' (questo compreso ✅)' : ': su questo telefono attivale da 🔔'}.` : ''}</p>` : ''}
       <label>Titolo<input data-n="notify.${k}.title" value="${esc(c.title)}" maxlength="80"></label>
       <label>Messaggio<textarea data-n="notify.${k}.body" rows="3" maxlength="400">${esc(c.body)}</textarea></label>
       <div class="chips">${t.vars.map(x => `<button type="button" class="chipbtn" data-act="ins" data-k="${k}" data-v="{${x}}">{${x}}</button>`).join('')}</div>
-      <div class="npreview"><span class="nico">${t.icon}</span><div><b>${esc(renderTpl(c.title, v))}</b><p>${esc(renderTpl(c.body, v))}</p></div></div>
+      ${(() => { const vv = k === 'squadre' ? { ...v, ...sqVars(m) } : v; return `<div class="npreview"><span class="nico">${t.icon}</span><div><b>${esc(renderTpl(c.title, vv))}</b><p>${esc(renderTpl(c.body, vv))}</p></div></div>`; })()}
       <button type="button" class="btn ghost sm" data-act="ntest" data-k="${k}">📲 Invia prova a questo dispositivo</button></div>`; }).join('')}
     <div class="admin-row sticky"><button class="btn btn-gold">💾 Salva notifiche</button></div></form>`;
 }
@@ -925,6 +953,15 @@ const actions = {
     }
     render();
   },
+  applysq(t) {
+    const m = S.matches.find(x => x.id === t.dataset.m), sq = m && suggestFor(m); if (!sq) return;
+    draft = JSON.parse(JSON.stringify(m)); draft._for = m.id; applySuggestion(draft, sq);
+    location.hash = '#/admin/partita/' + m.id; toast('Squadre inserite: controlla e salva');
+  },
+  autosq() {
+    const m = S.matches.find(x => x.id === draft._for), sq = m && suggestFor(m); if (!sq) return toast('Servono almeno 4 prenotati');
+    applySuggestion(draft, sq); render(); toast(`Squadre equilibrate: ${sq.equilibrio}`);
+  },
   goal(t) {
     const tm = draft[t.dataset.s], f = t.dataset.f || 'goals'; tm[f] ||= {};
     const v = Math.max(0, (+tm[f][t.dataset.id] || 0) + +t.dataset.v);
@@ -1036,7 +1073,7 @@ const actions = {
   },
   async ntest(t) {
     const k = t.dataset.k, m = sampleMatch();
-    const ctx = { ...nctx(), settings: ndraft || S.settings, nome: LS.get('bl_myname', '') || 'Marco' };
+    const ctx = { ...nctx(), settings: ndraft || S.settings, nome: LS.get('bl_myname', '') || 'Marco', ...(k === 'squadre' ? sqVars(m) : {}) };
     const msg = compose(k, m, ctx);
     if (!S.demo && !LS.get('bl_notif')) return toast('Prima attiva le notifiche su questo dispositivo (🔔 in alto)');
     let token = null; try { token = localStorage.getItem('bl_token'); } catch { /* */ }
