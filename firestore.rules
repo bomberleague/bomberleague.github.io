@@ -7,7 +7,7 @@ service cloud.firestore {
     function isAdmin() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email.lower() in ['fabrizio.sini82@gmail.com', 'francescotarsia1982@gmail.com'];
+        && request.auth.token.email.lower() in ['fabrizio.sini82@gmail.com', 'francescotarsia1981@gmail.com'];
     }
 
     function matchData(matchId) {
@@ -72,13 +72,7 @@ service cloud.firestore {
         && request.resource.data.list.hasAll(resource.data.list)
         && validLast(request.resource.data.list)
         && bookingOpen(matchId);
-      // annullamento della PROPRIA prenotazione: serve la chiave segreta, di cui la prenotazione conserva l'impronta
-      allow update: if request.resource.data.keys().hasOnly(['list', 'cancelKey', 'cancelIdx'])
-        && request.resource.data.cancelKey is string && request.resource.data.cancelIdx is int
-        && request.resource.data.cancelIdx < resource.data.list.size()
-        && resource.data.list[request.resource.data.cancelIdx].get('h', '') == hashing.sha256(request.resource.data.cancelKey).toHexString().lower()
-        && request.resource.data.list == resource.data.list.removeAll([resource.data.list[request.resource.data.cancelIdx]])
-        && matchData(matchId).status == 'da_disputare' && request.time < matchData(matchId).kickoff;
+      // l'annullamento lo fanno solo gli admin (regola generale di scrittura)
     }
 
     // Collega un dispositivo a una prenotazione (per il promemoria PayPal). Non leggibile dal pubblico.
