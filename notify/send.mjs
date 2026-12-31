@@ -154,6 +154,8 @@ async function tick() {
     // promemoria partita, nel giorno (0 = giorno della partita, 1 = giorno prima, …) e all'orario scelti, a chi è in squadra
     const pd = new Date(at(m, N.promemoria?.time || '18:00')); pd.setDate(pd.getDate() - Math.max(0, Math.min(7, Math.round(+N.promemoria?.daysBefore || 0))));
     const tProm = pd.getTime();
+    // il promemoria era già partito prima di questo controllo? (serve per chi entra in squadra dopo)
+    const promGiaInviato = N.promemoria?.on && now >= tProm && now < k ? await alreadySent(`promemoria_${m.id}`) : false;
     if (N.promemoria?.on && now >= tProm && now - tProm < 6 * H && now < k && titolari.length)
       await personal(`promemoria_${m.id}`, 'promemoria', m, titolari.map(e => e.name), () => linksOf(m.id), () => render(N.promemoria.title, v()));
 
@@ -171,9 +173,13 @@ async function tick() {
       const prev = RUN.state.get(m.id);
       const inSquadra = new Set(titolari.map(e => low(e.name)));
       const promossi = prev.filter(n => inSquadra.has(low(n)));
-      if (promossi.length && N.promosso?.on) {
-        for (const name of promossi)
-          await personal(`promosso_${m.id}_${low(name).replace(/[^a-z0-9]+/g, '-')}_${list.length}`, 'promosso', m, [name], () => linksOf(m.id), () => `${render(N.promosso.title, v())} (${name})`);
+      for (const name of promossi) {
+        const slug = `${m.id}_${low(name).replace(/[^a-z0-9]+/g, '-')}_${list.length}`;
+        if (N.promosso?.on)
+          await personal(`promosso_${slug}`, 'promosso', m, [name], () => linksOf(m.id), () => `${render(N.promosso.title, v())} (${name})`);
+        // chi entra in squadra dopo l'invio del promemoria lo riceve anche lui
+        if (promGiaInviato)
+          await personal(`promemoria_${slug}`, 'promemoria', m, [name], () => linksOf(m.id), () => `${render(N.promemoria.title, v())} (${name})`);
       }
       const now_r = riserve.map(e => e.name);
       if (JSON.stringify(now_r) !== JSON.stringify(prev)) { await stRef.set({ riserve: now_r, updatedAt: now }); RUN.state.set(m.id, now_r); }
