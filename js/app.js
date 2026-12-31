@@ -370,11 +370,37 @@ function viewStatistiche() {
       <ul class="rec-list plain">${holders.map(h => `<li>${who(h.id)}<a class="muted small" href="#/partita/${h.m.id}">${fmtDay(h.m)}</a></li>`).join('')}</ul>
       ${perf.length > holders.length ? `<p class="small muted rec-sub">Altre migliori prestazioni</p><ul class="rec-list plain">${perf.filter(x => x.gol < recG).slice(0, 4).map(h => `<li>${who(h.id)}<span><b>${h.gol}</b> gol · <a class="muted small" href="#/partita/${h.m.id}">${fmtDay(h.m)}</a></span></li>`).join('')}</ul>` : ''}`
     : '<p class="muted small">Ancora nessun gol segnato.</p>';
+  // Bianchi contro Blu (solo squadre, nessun giocatore)
+  const pm = S.matches.filter(m => m.status === 'disputata' && m.season === sea);
+  const tb = { n: pm.length, wv: 0, bv: 0, x: 0, wg: 0, bg: 0, wBest: null, bBest: null };
+  for (const m of pm) {
+    const { w, b } = matchScore(m); tb.wg += w; tb.bg += b;
+    if (w > b) { tb.wv++; if (!tb.wBest || w - b > tb.wBest.d || (w - b === tb.wBest.d && w > tb.wBest.w)) tb.wBest = { d: w - b, w, b, m }; }
+    else if (b > w) { tb.bv++; if (!tb.bBest || b - w > tb.bBest.d || (b - w === tb.bBest.d && b > tb.bBest.b)) tb.bBest = { d: b - w, w, b, m }; }
+    else tb.x++;
+  }
+  const pctW = tb.n ? Math.round(tb.wv / tb.n * 100) : 0, pctX = tb.n ? Math.round(tb.x / tb.n * 100) : 0, pctB = tb.n ? 100 - pctW - pctX : 0;
+  const vs = tb.n ? `<div class="vs-head"><span class="vs-w">BIANCHI</span><b>${tb.wv}<i>–</i>${tb.bv}</b><span class="vs-b">BLU</span></div>
+      <div class="vs-bar" title="Vittorie Bianchi · pareggi · vittorie Blu"><span class="vw" style="width:${pctW}%"></span><span class="vx" style="width:${pctX}%"></span><span class="vb" style="width:${pctB}%"></span></div>
+      <table class="rank vs-tab"><thead><tr><th class="l"></th><th>Bianchi</th><th>Blu</th></tr></thead><tbody>
+        <tr><td class="l">Vittorie</td><td>${tb.wv}</td><td>${tb.bv}</td></tr>
+        <tr><td class="l">Pareggi</td><td>${tb.x}</td><td>${tb.x}</td></tr>
+        <tr><td class="l">Sconfitte</td><td>${tb.bv}</td><td>${tb.wv}</td></tr>
+        <tr><td class="l">Gol fatti</td><td>${tb.wg}</td><td>${tb.bg}</td></tr>
+        <tr><td class="l">Gol subiti</td><td>${tb.bg}</td><td>${tb.wg}</td></tr>
+        <tr><td class="l">Differenza reti</td><td>${tb.wg - tb.bg > 0 ? '+' : ''}${tb.wg - tb.bg}</td><td>${tb.bg - tb.wg > 0 ? '+' : ''}${tb.bg - tb.wg}</td></tr>
+        <tr><td class="l">Media gol a partita</td><td>${(tb.wg / tb.n).toFixed(2).replace('.', ',')}</td><td>${(tb.bg / tb.n).toFixed(2).replace('.', ',')}</td></tr>
+      </tbody></table>
+      <p class="muted small">${tb.n} partite giocate · ${((tb.wg + tb.bg) / tb.n).toFixed(1).replace('.', ',')} gol a partita in media.
+        ${tb.wBest ? `<br>Vittoria più larga dei Bianchi: <a href="#/partita/${tb.wBest.m.id}">${tb.wBest.w}–${tb.wBest.b}</a> (${esc(fmtDay(tb.wBest.m))}).` : ''}
+        ${tb.bBest ? `<br>Vittoria più larga dei Blu: <a href="#/partita/${tb.bBest.m.id}">${tb.bBest.w}–${tb.bBest.b}</a> (${esc(fmtDay(tb.bBest.m))}).` : ''}</p>`
+    : '<p class="muted small">Ancora nessuna partita giocata.</p>';
   const sk = streaks(S);
   const block = (icon, title, key, unit, skKey, skLabel) => `<section class="card rec"><h3 class="sec">${icon} ${title}</h3>${list(topTies(all, key), key, unit)}
       ${(() => { const t = topTies(sk, skKey, 1); return t.length ? `<p class="rec-streak">${skLabel}: <b>${t[0][skKey]}</b> di fila — ${t.map(x => who(x.id)).join(', ')}</p>` : ''; })()}</section>`;
   return `<div class="toolbar"><h1 class="page-title">📈 Statistiche</h1></div>
     <p class="muted small">Stagione in corso. Con l'archiviazione della stagione i record ripartono da zero.</p>
+    <section class="card rec"><h3 class="sec">⚔️ Bianchi contro Blu</h3>${vs}</section>
     <section class="card rec"><h3 class="sec">🏅 Giocatore del mese</h3>${mese}</section>
     <section class="card rec"><h3 class="sec">⚽ Record di gol in una partita</h3>${golRec}</section>
     ${block('👥', 'Presenze', 'pres', 'presenze', 'pres', 'Serie di presenze più lunga')}
