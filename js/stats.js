@@ -9,11 +9,13 @@ export const DEFAULT_SETTINGS = {
   minPresence: 60, // sbarramento % presenze per marcatori, giocatori, portieri
   booking: { openTime: '09:00', maxPerTeam: 9, closeHours: 0, maxReserves: 6 },
   paypal: { link: '', amount: '', time: '12:00' },
+  weather: { place: '', label: '', lat: null, lon: null }, // campo per il meteo
   notify: {
     apertura: { on: true, title: 'Prenotazioni aperte! ⚽', body: 'Si gioca {giorno} {data} alle {ora}. Prenota il tuo posto: ancora {posti} posti liberi.' },
     mese: { on: true, title: '🏅 Giocatore del mese', body: '{nome} è il giocatore di {mese}: media {media} in {pg} partite. Complimenti!' },
     promemoria: { on: true, daysBefore: 0, time: '18:00', title: 'Oggi si gioca! ⚽', body: 'Ciao {nome}, ci vediamo {giorno} alle {ora}. Non mancare!' },
     squadre: { on: true, daysBefore: 1, time: '20:00', title: '⚖️ Squadre consigliate · {giorno} {data}', body: '⚪ BIANCHI: {bianchi}\n🔵 BLU: {blu}\nEquilibrio stimato {equilibrio}. Tocca per vederle e applicarle.' },
+    mancano: { on: true, daysBefore: 1, time: '12:00', title: '⚠️ Mancano {mancano} giocatori', body: '{giorno} {data} alle {ora}: {prenotati} prenotati su {totale}. Serve qualcuno, fate un giro di chiamate!' },
     promosso: { on: true, title: 'Sei dentro! 🎉', body: 'Ciao {nome}, si è liberato un posto per {giorno} {data} alle {ora}: dalla lista d\'attesa passi in squadra!' },
     votoAperto: { on: true, title: 'Dai i voti ai compagni ⭐', body: 'Ciao {nome}, com\'è andata {giorno}? Dai un voto da 1 a 5 a chi ha giocato, in forma anonima. Hai tempo fino a {chiusura}.' },
     pagelle: { on: true, title: 'Pagelle pubblicate ⭐', body: 'Sono uscite le pagelle di {giorno} {data}. {risultato}. Scopri chi ha preso il voto più alto!' },

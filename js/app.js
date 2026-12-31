@@ -248,6 +248,46 @@ function voteSection(m, titolari) {
   </section>`;
 }
 
+// ------------------------------------------------------------ meteo della partita (Open-Meteo, gratis e senza chiave)
+const WX_CODES = [[0, '☀️', 'Sereno'], [1, '🌤️', 'Poco nuvoloso'], [2, '⛅', 'Parzialmente nuvoloso'], [3, '☁️', 'Nuvoloso'], [45, '🌫️', 'Nebbia'], [48, '🌫️', 'Nebbia'],
+  [51, '🌦️', 'Pioviggine'], [53, '🌦️', 'Pioviggine'], [55, '🌧️', 'Pioviggine intensa'], [56, '🌧️', 'Pioviggine gelata'], [57, '🌧️', 'Pioviggine gelata'],
+  [61, '🌧️', 'Pioggia debole'], [63, '🌧️', 'Pioggia'], [65, '🌧️', 'Pioggia forte'], [66, '🌧️', 'Pioggia gelata'], [67, '🌧️', 'Pioggia gelata'],
+  [71, '🌨️', 'Neve debole'], [73, '🌨️', 'Neve'], [75, '❄️', 'Neve forte'], [77, '🌨️', 'Nevischio'], [80, '🌦️', 'Rovesci'], [81, '🌧️', 'Rovesci'], [82, '⛈️', 'Rovesci forti'],
+  [85, '🌨️', 'Rovesci di neve'], [86, '🌨️', 'Rovesci di neve'], [95, '⛈️', 'Temporale'], [96, '⛈️', 'Temporale con grandine'], [99, '⛈️', 'Temporale con grandine']];
+const wxInfo = c => { const r = WX_CODES.find(x => x[0] === c) || WX_CODES.filter(x => x[0] <= c).pop() || WX_CODES[0]; return { ico: r[1], txt: r[2] }; };
+const wxCache = {};
+function weatherFor(m) {
+  const w = S.settings.weather || {}; if (w.lat == null) return null;
+  const k = kickoffOf(m), dt = k - Date.now();
+  if (m.status !== 'da_disputare' || dt < -2 * 3600e3 || dt > 15 * 24 * 3600e3) return null;
+  const hh = String(k.getHours()).padStart(2, '0'), key = `${w.lat},${w.lon},${m.date},${hh}`;
+  const c = wxCache[key];
+  if (c && (c.loading || Date.now() - c.at < 30 * 60e3)) return c;
+  wxCache[key] = { loading: true, at: Date.now() };
+  fetch(`https://api.open-meteo.com/v1/forecast?latitude=${w.lat}&longitude=${w.lon}&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_speed_10m&timezone=Europe%2FRome&start_date=${m.date}&end_date=${m.date}`)
+    .then(r => r.json()).then(j => {
+      const i = (j.hourly?.time || []).indexOf(`${m.date}T${hh}:00`);
+      if (i < 0) throw new Error('ora non trovata');
+      const h = j.hourly, v = f => h[f]?.[i];
+      wxCache[key] = { at: Date.now(), temp: v('temperature_2m'), feels: v('apparent_temperature'), rain: v('precipitation_probability'), mm: v('precipitation'), code: v('weather_code'), wind: v('wind_speed_10m') };
+    }).catch(e => { console.warn('meteo', e); wxCache[key] = { at: Date.now(), err: true }; })
+    .finally(() => { if (location.hash.includes(m.id)) render(); });
+  return wxCache[key];
+}
+function weatherCard(m) {
+  const x = weatherFor(m); if (!x) return '';
+  const place = esc(S.settings.weather.label || S.settings.weather.place);
+  if (x.loading) return `<section class="card wx"><h3 class="sec">🌦️ Meteo</h3><p class="muted small">Carico la previsione…</p></section>`;
+  if (x.err || x.temp == null) return '';
+  const i = wxInfo(x.code), r = Math.round(x.rain ?? 0), far = kickoffOf(m) - Date.now() > 7 * 24 * 3600e3;
+  const tip = r >= 60 || x.code >= 61 ? '☔ Probabile pioggia: portate un cambio.' : x.temp <= 6 ? '🧤 Fa freddo: copritevi bene.' : x.wind >= 30 ? '💨 Vento forte.' : x.temp >= 28 ? '💧 Fa caldo: portate tanta acqua.' : '';
+  return `<section class="card wx"><h3 class="sec">🌦️ Meteo</h3>
+    <div class="wx-row"><span class="wx-ico">${i.ico}</span><div class="wx-main"><b>${Math.round(x.temp)}°</b><span>${i.txt}</span><small class="muted">percepiti ${Math.round(x.feels ?? x.temp)}°</small></div>
+      <ul class="wx-det"><li>☔ <b>${r}%</b><small>pioggia</small></li><li>💨 <b>${Math.round(x.wind ?? 0)}</b><small>km/h</small></li>${x.mm ? `<li>💧 <b>${String(+x.mm.toFixed(1)).replace('.', ',')}</b><small>mm</small></li>` : ''}</ul></div>
+    ${tip ? `<p class="small wx-tip">${tip}</p>` : ''}
+    <p class="muted small">Ore ${esc(m.time || '21:00')} a ${place} · previsione Open-Meteo${far ? ', ancora lontana: può cambiare' : ''}.</p></section>`;
+}
+
 // ------------------------------------------------------------ squadre equilibrate (solo admin)
 const suggestFor = m => balanceTeams({ players: S.players, matches: S.matches }, (S.bookings[m.id] || []).slice(0, maxTotal()).map(e => e.name));
 const sqNames = t => t.map(x => x.name + (x.gk ? ' 🧤' : '')).join(', ');
@@ -304,6 +344,7 @@ function viewPartita(id) {
     <div class="teams">${teamCol(m, 'white')}${teamCol(m, 'blue')}</div>
     ${played && m.commento ? `<section class="card commento"><h3 class="sec">🎙️ Il commento</h3><p>${esc(m.commento)}</p></section>` : ''}
     ${played ? voteSection(m, titolari) : ''}
+    ${weatherCard(m)}
     ${m.status === 'da_disputare' && S.isAdmin && kickoffOf(m) > new Date() ? suggestCard(m) : ''}
     ${m.status === 'da_disputare' ? `<section class="card">
       <h3 class="sec">Prenotazioni <span class="count">${titolari.length}/${max}</span></h3>
@@ -752,7 +793,9 @@ function viewAdminImpostazioni() {
     <div class="card grid-form"><h3 class="sec span2">Generali</h3>
       <label>Stagione corrente<input data-s="currentSeason" value="${esc(s.currentSeason)}" maxlength="12" required></label>
       <label>Ora predefinita<input type="time" data-s="defaultTime" value="${esc(s.defaultTime)}"></label>
-      <label class="span2">Quota campo (promemoria)<input data-s="fieldFee" value="${esc(s.fieldFee)}" maxlength="60" placeholder="Es. € 7 a testa, da dare a Marco"></label></div>
+      <label class="span2">Quota campo (promemoria)<input data-s="fieldFee" value="${esc(s.fieldFee)}" maxlength="60" placeholder="Es. € 7 a testa, da dare a Marco"></label>
+      <label class="span2">🌦️ Località del campo (per il meteo)<input data-s="weather.place" value="${esc(s.weather?.place || '')}" maxlength="60" placeholder="Es. Fiumicino, Ostia, Roma"></label>
+      <p class="muted small span2">Scrivi il nome del paese o del quartiere (non la via). ${s.weather?.lat != null && s.weather?.place ? `Trovato: <b>${esc(s.weather.label)}</b>.` : 'Al salvataggio l\'app lo cerca sulla mappa.'} Il meteo compare sulla pagina della partita fino a 15 giorni prima.</p></div>
     <div class="card grid-form"><h3 class="sec span2">Prenotazioni</h3>
       <label>Apertura (sabato, ore)<input type="time" data-s="booking.openTime" value="${esc(s.booking.openTime)}"></label>
       ${n('booking.maxPerTeam', 'Max per squadra', s.booking.maxPerTeam)}
@@ -832,10 +875,10 @@ function viewAdminNotifiche() {
       <div class="nhead"><h3 class="sec">${t.icon} ${t.label}</h3>
         <label class="switch"><input type="checkbox" data-n="notify.${k}.on" ${c.on ? 'checked' : ''}><span></span></label></div>
       <p class="muted small">${t.when}</p>
-      ${k === 'promemoria' || k === 'squadre' ? `<div class="grid-form"><label>Quando<select class="sel" data-n="notify.${k}.daysBefore">${[['0', 'Il giorno della partita'], ['1', 'Il giorno prima'], ['2', '2 giorni prima'], ['3', '3 giorni prima']]
-        .map(([v, l]) => `<option value="${v}" ${String(c.daysBefore ?? (k === 'squadre' ? 1 : 0)) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        <label>Alle ore<input type="time" data-n="notify.${k}.time" value="${esc(c.time || (k === 'squadre' ? '20:00' : '18:00'))}"></label></div>
-        <p class="muted small">Dalle 0 alle 7 le notifiche sono in pausa: scegli un orario di giorno.${k === 'promemoria' && +(c.daysBefore || 0) ? ' Ricordati di adattare il titolo (es. "Domani si gioca!").' : ''}${k === 'squadre' ? ` La ricevono i telefoni su cui un admin ha fatto l'accesso e attivato le notifiche${LS.get('bl_notif') ? ' (questo compreso ✅)' : ': su questo telefono attivale da 🔔'}.` : ''}</p>` : ''}
+      ${k === 'promemoria' || t.admin ? `<div class="grid-form"><label>Quando<select class="sel" data-n="notify.${k}.daysBefore">${[['0', 'Il giorno della partita'], ['1', 'Il giorno prima'], ['2', '2 giorni prima'], ['3', '3 giorni prima']]
+        .map(([v, l]) => `<option value="${v}" ${String(c.daysBefore ?? 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label>Alle ore<input type="time" data-n="notify.${k}.time" value="${esc(c.time || '18:00')}"></label></div>
+        <p class="muted small">Dalle 0 alle 7 le notifiche sono in pausa: scegli un orario di giorno.${k === 'promemoria' && +(c.daysBefore || 0) ? ' Ricordati di adattare il titolo (es. "Domani si gioca!").' : ''}${t.admin ? ` La ricevono i telefoni su cui un admin ha fatto l'accesso e attivato le notifiche${LS.get('bl_notif') ? ' (questo compreso ✅)' : ': su questo telefono attivale da 🔔'}.` : ''}</p>` : ''}
       <label>Titolo<input data-n="notify.${k}.title" value="${esc(c.title)}" maxlength="80"></label>
       <label>Messaggio<textarea data-n="notify.${k}.body" rows="3" maxlength="400">${esc(c.body)}</textarea></label>
       <div class="chips">${t.vars.map(x => `<button type="button" class="chipbtn" data-act="ins" data-k="${k}" data-v="{${x}}">{${x}}</button>`).join('')}</div>
@@ -1164,6 +1207,16 @@ const forms = {
     toast(`Calendario creato: ${n} partite 📅`); ui.filter = 'da'; location.hash = '#/partite';
   },
   async settings() {
+    { // località del campo → coordinate (Open-Meteo, gratis e senza chiave)
+      const w = sdraft.weather ||= {}, q = String(w.place || '').trim();
+      if (!q) Object.assign(w, { place: '', label: '', lat: null, lon: null });
+      else if (w.lat == null || q !== String(S.settings.weather?.place || '').trim()) {
+        const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=it&format=json&name=${encodeURIComponent(q)}`).then(x => x.json()).catch(() => null);
+        const g = r?.results?.[0];
+        if (!g) return toast(`Località "${q}" non trovata: prova con il nome del paese`);
+        Object.assign(w, { place: q, label: [g.name, g.admin2 || g.admin1].filter(Boolean).join(', '), lat: +g.latitude.toFixed(4), lon: +g.longitude.toFixed(4) });
+      }
+    }
     const s = sdraft;
     const toNum = o => { for (const k in o) typeof o[k] === 'object' ? toNum(o[k]) : (o[k] = +o[k] || 0); };
     toNum(s.points); s.booking.maxReserves = Math.max(0, Math.round(+s.booking.maxReserves || 0)); s.minPresence = Math.min(100, Math.max(0, +s.minPresence || 0)); s.booking.maxPerTeam = Math.max(1, +s.booking.maxPerTeam || 9);
