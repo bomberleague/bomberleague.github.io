@@ -905,7 +905,16 @@ function render() {
       partita: () => viewAdminPartita(arg2 || 'nuova')
     }[arg] || viewAdmin)
   }[page] || viewPartite;
+  // ridisegnando la stessa pagina, mantiene la posizione: pagina e liste scorrevoli interne (es. smistamento Bianchi/Blu)
+  const same = view.dataset.route === location.hash, y = window.scrollY, keep = [];
+  if (same) view.querySelectorAll('.assign, [data-keep-scroll]').forEach((el, i) => keep.push([el.className, i, el.scrollTop]));
   view.innerHTML = html();
+  view.dataset.route = location.hash;
+  if (same) {
+    const els = view.querySelectorAll('.assign, [data-keep-scroll]');
+    for (const [cls, i, top] of keep) if (els[i] && els[i].className === cls) els[i].scrollTop = top;
+    window.scrollTo(0, y);
+  }
 }
 function scheduleRender() {
   const a = document.activeElement;
