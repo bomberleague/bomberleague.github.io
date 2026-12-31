@@ -3,7 +3,7 @@
 // 2) notifiche in coda create dagli admin (formazioni, aggiornamenti, prove)
 import admin from 'firebase-admin';
 import { createHash } from 'node:crypto';
-import { mergeSettings, kickoffOf, opensOf, closesOf } from '../js/stats.js';
+import { mergeSettings, kickoffOf, opensOf, closesOf, monthlyBest, prevYm, MESI_IT } from '../js/stats.js';
 import { compose, matchVars, render } from '../js/notify.js';
 
 // di notte (00:00–06:59, ora italiana) niente controlli: zero letture del database.
@@ -229,6 +229,25 @@ async function tick() {
     await d.ref.delete();
     console.log(`🗳️ scheda ${esito}`);
   }
+  // ---- giocatore del mese: dal 1° al 3 del mese, dalle 10, annuncio a tutti (una volta sola)
+  const oggi = new Date(now);
+  if (N.mese?.on && oggi.getDate() <= 3 && oggi.getHours() >= 10 && !RUN.meseDone) {
+    RUN.meseDone = true;
+    const ym = prevYm(oggi), id = `mese_${ym}`, stRef = db.doc('matchState/' + id);
+    if (!(await alreadySent(id)) && !(await stRef.get()).exists) {
+      const [y, mo] = ym.split('-').map(Number);
+      const ms = (await db.collection('matches').where('kickoff', '>=', TS.fromMillis(+new Date(y, mo - 1, 1))).where('kickoff', '<', TS.fromMillis(+new Date(y, mo, 1))).get())
+        .docs.map(d => ({ id: d.id, ...d.data() }));
+      const best = monthlyBest({ players: await getPlayers(), matches: ms }, settings, ym);
+      await stRef.set({ done: true, at: now, winners: best ? best.winners.map(w => w.id) : [] }); // non ricalcolare più
+      if (best) await once(id, async () => {
+        const w = best.winners;
+        const vars = { nome: w.map(x => x.name).join(' e '), mese: MESI_IT[mo - 1], media: w[0].media.toFixed(2).replace('.', ','), pg: String(w[0].pg) };
+        return { type: 'mese', audience: 'all', title: render(N.mese.title, vars), body: render(N.mese.body, vars), url: './#/classifiche' };
+      });
+    }
+  }
+
   for (const m of matches.filter(x => x.status === 'disputata' && now >= kickoffOf(x).getTime() + VOTE_MS && now - kickoffOf(x).getTime() < VOTE_MS + 7 * 24 * H)) {
     const ref = db.doc('voteTally/' + m.id);
     if (!RUN.tally.has(m.id)) { const t = await ref.get(); RUN.tally.set(m.id, t.exists ? { published: !!t.data().published } : null); }
