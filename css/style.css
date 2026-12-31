@@ -363,7 +363,7 @@ textarea:focus { border-color: var(--gold); }
 /* menu in alto */
 header.top { flex-direction: column; align-items: stretch; padding-bottom: 0; gap: 6px; }
 .top-row { display: flex; align-items: center; justify-content: space-between; }
-nav.mainnav { display: grid; grid-template-columns: repeat(6, 1fr); margin: 0 -14px; border-top: 1px solid var(--line); }
+nav.mainnav { display: grid; grid-template-columns: repeat(7, 1fr); margin: 0 -14px; border-top: 1px solid var(--line); }
 nav.mainnav a { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 0 7px; color: var(--muted); text-decoration: none;
   font-size: 10.5px; font-weight: 700; border-bottom: 3px solid transparent; }
 nav.mainnav .i { font-size: 19px; filter: grayscale(.8) opacity(.7); transition: .2s; }
@@ -528,3 +528,25 @@ nav.mainnav a { white-space: nowrap; }
 .mc-live a { color: var(--ink); text-decoration: none; }
 .mwon { margin-top: 6px; font-size: 13px; font-weight: 700; color: #f5c518; }
 .mc-main b a, .mc-live a { white-space: nowrap; }
+
+/* menu a 7 voci su schermi stretti */
+@media (max-width: 480px) { nav.mainnav a { font-size: 9px; letter-spacing: -.2px; padding-left: 0; padding-right: 0; } nav.mainnav .i { font-size: 18px; } }
+@media (max-width: 370px) { nav.mainnav a { font-size: 8px; } }
+/* statistiche e record */
+.rec .sec { margin-bottom: 8px; }
+.rec-list { list-style: none; margin: 0; padding: 0; counter-reset: r; }
+.rec-list li { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); }
+.rec-list li:first-child { border-top: 0; }
+.rec-list li > a:first-child { display: inline-flex; align-items: center; gap: 4px; flex: 1; min-width: 0; color: var(--ink); text-decoration: none; font-weight: 700; overflow-wrap: anywhere; line-height: 1.15; }
+.rec-list li > b { font-family: var(--display); font-size: 22px; color: var(--gold2); font-weight: 400; }
+.rec-list li > small { color: var(--muted); font-size: 11px; min-width: 58px; }
+.rec-list.plain li > span, .rec-list.plain li > a.muted { white-space: nowrap; }
+.rec-big { display: flex; align-items: baseline; gap: 10px; }
+.rec-big b { font-family: var(--display); font-size: 48px; color: var(--gold); font-weight: 400; line-height: 1; }
+.rec-big span { color: var(--muted); font-size: 14px; }
+.rec-sub { margin: 10px 0 2px; }
+.rec-streak { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.rec-streak b { color: var(--gold2); font-size: 15px; }
+.rec-streak a { color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: 3px; }
+.rec-months td, .rec-months th { padding: 8px 6px; }
+.rec-months td.l a { color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
