@@ -906,7 +906,8 @@ const vid = (() => { let v = LS.get('bl_vid', ''); if (!v) { v = Math.random().t
 let TB = null, tbTimer = 0;
 const tkey = k => String(k || '').replace(/[^a-z0-9_]/gi, '').slice(0, 30) || 'altro';
 function tEvent(kind, key) {
-  if (!store || S.demo || S.isAdmin || S.user) return; // gli admin non contano come visitatori
+  if (S.isOwner) LS.set('bl_notrack', '1'); // i dispositivi su cui il proprietario ha fatto l'accesso restano esclusi per sempre
+  if (!store || S.demo || S.isAdmin || S.user || LS.get('bl_notrack', '')) return; // gli admin non contano come visitatori
   const now = Date.now(), last = +LS.get('bl_tlast', 0) || 0;
   TB ||= { v: 0, e: 0, a: {}, p: {}, h: {} };
   if (now - last > 30 * 60e3) { TB.v++; const h = String(new Date().getHours()); TB.h[h] = (TB.h[h] || 0) + 1; }
@@ -986,19 +987,20 @@ function viewDashboard(days) {
   if (![7, 30, 90].includes(days)) days = 30;
   if (store && (DASH.days !== days || Date.now() - DASH.at > 120e3) && !DASH.loadingFor) { DASH.loadingFor = days; loadDash(days).finally(() => { DASH.loadingFor = 0; }); }
   const head = `<a class="back" href="#/admin">‹ Admin</a><h1 class="page-title">📊 Dashboard</h1>
-    <p class="muted small">Visibile solo a te (${esc(S.user.email)}).</p>
+    <p class="muted small">Visibile solo a te (${esc(S.user.email)}). ${LS.get('bl_notrack', '') ? '✅ Questo dispositivo è escluso dal conteggio, anche quando non sei collegato.' : ''}</p>
     <div class="seg dash-seg">${[7, 30, 90].map(n => `<a class="${n === days ? 'on' : ''}" href="#/admin/dashboard/${n}">${n} giorni</a>`).join('')}</div>`;
   if (DASH.err) return head + `<div class="card"><p>⚠️ Non riesco a leggere i dati: ${esc(DASH.err)}</p><p class="muted small">Se dice "permessi insufficienti", vanno aggiornate le regole di Firebase.</p></div>`;
   if (!DASH.rows || DASH.days !== days) return head + '<div class="loading"><span>📊</span>Carico i dati…</div>';
   // --- visite
   const rows = DASH.rows, byDay = Object.fromEntries(rows.map(r => [r.day, r]));
-  const series = []; for (let i = days - 1; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); const k = dayKey(d); series.push([d, byDay[k]?.v || 0]); }
+  const series = []; for (let i = days - 1; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); const k = dayKey(d); series.push([d, Math.max(0, (byDay[k]?.v || 0) - (byDay[k]?.d?.[vid]?.n || 0))]); }
   const sum = (o, acc = {}) => { for (const [k, n] of Object.entries(o || {})) acc[k] = (acc[k] || 0) + (+n || 0); return acc; };
   const P = {}, A = {}, Hh = {}, PL = {}, V = {};
   let tv = 0, te = 0;
   for (const r of rows) {
     tv += +r.v || 0; te += +r.e || 0; sum(r.p, P); sum(r.a, A); sum(r.h, Hh); sum(r.plat, PL);
     for (const [id, x] of Object.entries(r.d || {})) {
+      if (id === vid) { tv -= +x.n || 0; te -= +x.e || 0; continue; } // il tuo dispositivo
       const v = V[id] ||= { n: 0, e: 0, last: 0, name: '', plat: '', days: 0 };
       v.n += +x.n || 0; v.e += +x.e || 0; v.days++;
       if ((x.last || 0) >= v.last) { v.last = x.last || 0; v.plat = x.plat || v.plat; }
@@ -1449,6 +1451,7 @@ render();
 createStore(st => {
   const wasAdmin = S.isAdmin;
   S = { ...S, ...st, settings: mergeSettings(st.settings ?? S.settings) };
+  if (S.isOwner && !S.demo) LS.set('bl_notrack', '1');
   if (S.isAdmin && !wasAdmin && store) alogSession();
   scheduleRender();
   syncMatchLimits();
