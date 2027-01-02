@@ -1,5 +1,8 @@
 // Livello dati: Firebase (produzione) oppure DEMO (localStorage) se non configurato.
-import { FIREBASE_CONFIG, ADMIN_EMAILS, VAPID_KEY } from './config.js';
+import * as CFG from './config.js';
+const { FIREBASE_CONFIG, ADMIN_EMAILS, VAPID_KEY } = CFG;
+// proprietario: l'unico che vede la dashboard (visite e accessi admin)
+const ownerOf = admins => String(CFG.OWNER_EMAIL || admins[0] || '').trim().toLowerCase();
 import { DEFAULT_SETTINGS, kickoffOf, opensOf, closesOf } from './stats.js';
 
 export const isConfigured = () => !!(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId);
@@ -74,7 +77,7 @@ async function firebaseStore(onChange) {
   au.onAuthStateChanged(auth, u => {
     const email = (u?.email || '').toLowerCase(), isAdmin = !!u && admins.includes(email);
     adminEmail = isAdmin ? email : '';
-    emit(null, { user: u ? { email, name: u.displayName || email } : null, isAdmin });
+    emit(null, { user: u ? { email, name: u.displayName || email } : null, isAdmin, isOwner: isAdmin && email === ownerOf(admins), owner: ownerOf(admins) });
     registerAdminDevice();
   });
   au.getRedirectResult(auth).catch(e => console.warn(e));
@@ -95,6 +98,25 @@ async function firebaseStore(onChange) {
       }
     },
     logout: () => au.signOut(auth),
+    // ---- statistiche visite (un documento al giorno, contatori) e registro accessi admin
+    async track(b) {
+      const inc = fs.increment, map = o => Object.fromEntries(Object.entries(o).map(([k, n]) => [k, inc(n)]));
+      const d = { v: inc(b.v), e: inc(b.e), a: map(b.a), p: map(b.p), h: map(b.h), plat: map({ [b.plat]: b.v }),
+        d: { [b.vid]: { n: inc(b.v), e: inc(b.e), name: b.name || '', plat: b.plat, last: Date.now() } } };
+      await fs.setDoc(fs.doc(db, 'analytics', b.day), d, { merge: true });
+    },
+    async logAdmin(x) {
+      if (!adminEmail) return;
+      await fs.addDoc(fs.collection(db, 'adminLog'), { email: adminEmail, at: fs.serverTimestamp(), kind: x.kind, what: String(x.what || '').slice(0, 140), plat: x.plat || '', ua: navigator.userAgent.slice(0, 160) });
+    },
+    async getAnalytics(fromDay) {
+      const s = await fs.getDocs(fs.query(fs.collection(db, 'analytics'), fs.where(fs.documentId(), '>=', fromDay)));
+      return s.docs.map(d => ({ day: d.id, ...d.data() }));
+    },
+    async getAdminLog(fromMs) {
+      const s = await fs.getDocs(fs.query(fs.collection(db, 'adminLog'), fs.where('at', '>=', fs.Timestamp.fromMillis(fromMs)), fs.orderBy('at', 'desc'), fs.limit(500)));
+      return s.docs.map(d => ({ id: d.id, ...d.data(), at: d.data().at?.toMillis?.() || Date.now() }));
+    },
     async savePlayer(p) {
       const { id, ...d } = clean(p);
       if (id) { await fs.setDoc(fs.doc(db, 'players', id), d, { merge: true }); return id; }
@@ -207,13 +229,17 @@ function demoStore(onChange) {
   const emit = () => {
     save();
     const votes = Object.fromEntries(Object.entries(data.voteTally || {}).filter(([, t]) => t.published));
-    onChange({ ...clean(data), votes, user, isAdmin: !!user, ready: true, demo: true });
+    onChange({ ...clean(data), votes, user, isAdmin: !!user, isOwner: !!user, owner: 'admin@demo', ready: true, demo: true });
   };
   const ok = r => { emit(); return r; };
   setTimeout(emit, 0);
 
   return {
     async login() { user = { email: 'admin@demo', name: 'Admin demo' }; emit(); },
+    async track() { /* demo: niente statistiche reali */ },
+    async logAdmin() { /* demo */ },
+    async getAnalytics(fromDay) { return demoAnalytics(data, fromDay); },
+    async getAdminLog(fromMs) { return demoAdminLog(fromMs); },
     async logout() { user = null; emit(); },
     async savePlayer(p) {
       const id = p.id || uid(); const i = data.players.findIndex(x => x.id === id);
@@ -430,4 +456,43 @@ function seed() {
     voteTally[m.id] = t;
   });
   return { players, matches, bookings, adjustments, albo, cassa, voteTally, notifications, settings };
+}
+
+// ---- dati di esempio per la dashboard in modalità demo
+function rnd(seed) { let x = seed % 2147483647 || 1; return () => (x = x * 16807 % 2147483647) / 2147483647; }
+function demoAnalytics(data, fromDay) {
+  const r = rnd(42), out = [], names = (data.players || []).map(p => p.name).slice(0, 16);
+  const pages = ['partite', 'partita', 'classifiche', 'giocatori', 'giocatore', 'statistiche', 'albo', 'cassa', 'notifiche'];
+  const acts = ['book', 'sendvote', 'cal', 'share', 'notif', 'vstar'], plats = ['Android (app)', 'iPhone (Home)', 'iPhone (Safari)', 'Computer'];
+  for (let i = 89; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (day < fromDay) continue;
+    const wd = d.getDay(), base = wd === 4 ? 38 : wd === 5 ? 30 : wd === 3 ? 22 : wd === 6 ? 14 : 9;
+    const doc = { day, v: 0, e: 0, a: {}, p: {}, h: {}, plat: {}, d: {} };
+    const who = names.filter(() => r() < base / 45);
+    who.forEach((name, k) => {
+      const n = 1 + Math.floor(r() * 3), e = n * (2 + Math.floor(r() * 6)), plat = plats[(name.length + k) % plats.length];
+      doc.v += n; doc.e += e; doc.plat[plat] = (doc.plat[plat] || 0) + n;
+      doc.d['demo_' + name] = { n, e, name: r() < 0.85 ? name : '', plat, last: +d + (18 + Math.floor(r() * 5)) * 3600e3 };
+      for (let j = 0; j < e; j++) {
+        const pg = pages[Math.floor(r() * r() * pages.length)]; doc.p[pg] = (doc.p[pg] || 0) + 1;
+        if (r() < 0.35) { const a = acts[Math.floor(r() * acts.length)]; doc.a[a] = (doc.a[a] || 0) + 1; }
+      }
+      const h = String(r() < 0.7 ? 18 + Math.floor(r() * 5) : 8 + Math.floor(r() * 10)); doc.h[h] = (doc.h[h] || 0) + n;
+    });
+    if (doc.v) out.push(doc);
+  }
+  return out;
+}
+function demoAdminLog(fromMs) {
+  const r = rnd(7), out = [], email = 'francescotarsia1981@gmail.com';
+  const what = ['Partita salvata: giovedì — BIANCHI 7 – 5 BLU', 'Giocatore modificato: Luca', 'Movimento cassa: campo', 'Impostazioni salvate', 'Notifiche salvate'];
+  for (let i = 0; i < 60; i++) {
+    const at = Date.now() - Math.floor(r() * 60) * 86400e3 - Math.floor(r() * 12) * 3600e3;
+    if (at < fromMs) continue;
+    out.push({ id: 'a' + i, email, at, kind: 'accesso', what: 'Apertura app da admin', plat: r() < 0.7 ? 'Android (app)' : 'Computer' });
+    if (r() < 0.5) out.push({ id: 'b' + i, email, at: at + 120e3, kind: 'azione', what: what[Math.floor(r() * what.length)], plat: 'Android (app)' });
+  }
+  return out.sort((a, b) => b.at - a.at);
 }

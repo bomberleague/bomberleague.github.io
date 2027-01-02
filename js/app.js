@@ -685,6 +685,7 @@ function viewAdmin() {
       ${tile('#/admin/notifiche', '🔔', 'Notifiche', 'Messaggi, PayPal, prove di invio')}
       ${tile('#/admin/cassa', '💰', 'Fondo cassa', 'Valore iniziale e movimenti')}
       ${tile('#/admin/impostazioni', '⚙️', 'Impostazioni', 'Punteggi, prenotazioni, calendario, stagione')}
+      ${S.isOwner ? tile('#/admin/dashboard', '📊', 'Dashboard', 'Visite, interazioni, accessi admin · solo tu') : ''}
     </div>
     ${S.demo ? '<button class="btn ghost" data-act="resetdemo">↺ Ripristina dati demo</button>' : ''}`;
 }
@@ -887,6 +888,159 @@ function viewAdminNotifiche() {
     <div class="admin-row sticky"><button class="btn btn-gold">💾 Salva notifiche</button></div></form>`;
 }
 
+
+// ------------------------------------------------------------ statistiche visite (anonime, un contatore al giorno)
+const platOf = () => {
+  let p = LS.get('bl_plat', '');
+  if (!p) {
+    if (document.referrer.startsWith('android-app://')) p = 'Android (app)';
+    else if (isIOS) p = standalone ? 'iPhone (Home)' : 'iPhone (Safari)';
+    else if (/android/i.test(navigator.userAgent)) p = standalone ? 'Android (app)' : 'Android (browser)';
+    else p = 'Computer';
+    if (p !== 'Computer' && p !== 'Android (browser)' && p !== 'iPhone (Safari)') LS.set('bl_plat', p);
+  }
+  return p;
+};
+const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const vid = (() => { let v = LS.get('bl_vid', ''); if (!v) { v = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); LS.set('bl_vid', v); } return v; })();
+let TB = null, tbTimer = 0;
+const tkey = k => String(k || '').replace(/[^a-z0-9_]/gi, '').slice(0, 30) || 'altro';
+function tEvent(kind, key) {
+  if (!store || S.demo || S.isAdmin || S.user) return; // gli admin non contano come visitatori
+  const now = Date.now(), last = +LS.get('bl_tlast', 0) || 0;
+  TB ||= { v: 0, e: 0, a: {}, p: {}, h: {} };
+  if (now - last > 30 * 60e3) { TB.v++; const h = String(new Date().getHours()); TB.h[h] = (TB.h[h] || 0) + 1; }
+  LS.set('bl_tlast', now);
+  TB.e++;
+  if (kind === 'p') { const k = tkey(key); TB.p[k] = (TB.p[k] || 0) + 1; }
+  if (kind === 'a') { const k = tkey(key); TB.a[k] = (TB.a[k] || 0) + 1; }
+  clearTimeout(tbTimer); tbTimer = setTimeout(tFlush, 15000);
+}
+function tFlush() {
+  clearTimeout(tbTimer);
+  if (!TB || !store?.track) return;
+  const b = { ...TB, day: dayKey(), vid, plat: platOf(), name: LS.get('bl_myname', '') }; TB = null;
+  store.track(b).catch(e => console.warn('track', e));
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') tFlush(); else { alogSession(); tEvent('p', (location.hash.slice(2) || 'partite').split('/')[0]); } });
+
+// ------------------------------------------------------------ registro accessi e azioni degli admin (lo vede solo il proprietario)
+function alog(kind, what) { if (store?.logAdmin && S.isAdmin && !S.demo) store.logAdmin({ kind, what, plat: platOf() }).catch(e => console.warn('adminLog', e)); }
+function alogSession() {
+  if (!S.isAdmin || S.demo) return;
+  const k = 'bl_alog_' + S.user.email, now = Date.now(), last = +LS.get(k, 0) || 0;
+  LS.set(k, now);
+  if (now - last > 30 * 60e3) alog('accesso', 'Apertura app da admin');
+}
+const pn = id => S.players.find(p => p.id === id)?.name || 'giocatore';
+const dm = d => d ? d.split('-').reverse().slice(0, 2).join('/') : '';
+const ADMIN_OPS = {
+  savePlayer: p => `Giocatore ${p?.id ? 'modificato' : 'aggiunto'}: ${p?.name || ''}`,
+  deletePlayer: id => `Giocatore eliminato: ${pn(id)}`,
+  setPhoto: (id, d) => `Foto ${d ? 'aggiornata' : 'rimossa'}: ${pn(id)}`,
+  saveMatch: m => { const sc = m?.status === 'disputata' ? matchScore(m) : null; return `Partita ${m?.id ? 'modificata' : 'creata'}: ${dm(m?.date)}${sc ? ` — BIANCHI ${sc.w} – ${sc.b} BLU` : ''}`; },
+  deleteMatch: id => `Partita eliminata: ${dm(S.matches.find(m => m.id === id)?.date)}`,
+  removeBooking: (mid, i) => `Prenotazione annullata: ${(S.bookings[mid] || [])[i]?.name || ''} (${dm(S.matches.find(m => m.id === mid)?.date)})`,
+  saveAdjustment: a => `Bonus/malus: ${pn(a?.playerId)} ${a?.points > 0 ? '+' : ''}${a?.points ?? ''}`,
+  deleteAdjustment: () => 'Bonus/malus eliminato',
+  saveCassa: c => `Movimento cassa: ${c?.note || ''} ${c?.amount > 0 ? '+' : ''}${c?.amount ?? ''} €`,
+  deleteCassa: () => 'Movimento cassa eliminato',
+  saveSettings: () => 'Impostazioni o notifiche salvate',
+  archiveSeason: (e, n) => `Stagione archiviata${n ? ` (nuova: ${n})` : ''}`,
+  saveAlbo: e => `Albo d'oro modificato: ${e?.season || ''}`,
+  deleteAlbo: () => "Albo d'oro: stagione eliminata",
+  queueNotification: n => `Notifica inviata: ${n?.title || n?.type || ''}`,
+  deleteNotification: () => 'Notifica eliminata',
+  publishVotes: () => 'Voti pubblicati',
+};
+function wrapStore(st) {
+  for (const [k, label] of Object.entries(ADMIN_OPS)) {
+    const f = st[k]; if (typeof f !== 'function') continue;
+    st[k] = async (...a) => { let w = k; try { w = label(...a); } catch { /* */ } const r = await f(...a); alog('azione', w); return r; };
+  }
+  return st;
+}
+
+
+// ------------------------------------------------------------ dashboard del proprietario (visite, interazioni, accessi admin)
+let DASH = { days: 0, at: 0, rows: null, log: null, err: '' };
+const PAGE_L = { partite: 'Partite', partita: 'Pagina partita', classifiche: 'Classifiche', giocatori: 'Giocatori', giocatore: 'Scheda giocatore', statistiche: 'Statistiche', albo: "Albo d'oro", cassa: 'Fondo cassa', notifiche: 'Notifiche', admin: 'Area admin' };
+const ACT_L = { f_book: 'Prenotazioni fatte', book: 'Prenotazioni fatte', sendvote: 'Voti inviati', vstar: 'Stelle assegnate nei voti', cal: 'Aggiungi al calendario', share: 'Condivisioni', notif: 'Attivazione notifiche', ntoggle: 'Notifiche on/off', cancelbook: 'Richieste di annullo', login: 'Tentativi di accesso admin', card: 'Card risultato' };
+const adminName = e => /^francesco/i.test(e) ? 'Francesco' : e.split('@')[0];
+const fmtWhen = ms => { const d = new Date(ms); return `${GIORNI[d.getDay()].slice(0, 3)} ${d.getDate()} ${MESI[d.getMonth()].slice(0, 3)} · ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+async function loadDash(days) {
+  DASH = { days, at: Date.now(), rows: null, log: null, err: '' };
+  const from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - days + 1);
+  try {
+    const [rows, log] = await Promise.all([store.getAnalytics(dayKey(from)), store.getAdminLog(+from)]);
+    if (DASH.days === days) Object.assign(DASH, { rows, log });
+  } catch (e) { console.error(e); DASH.err = errMsg(e); }
+  if (location.hash.startsWith('#/admin/dashboard')) render();
+}
+function hbars(entries, label, max = 8) {
+  const list = entries.sort((a, b) => b[1] - a[1]).slice(0, max), top = list[0]?.[1] || 1;
+  if (!list.length) return '<p class="muted small">Ancora nessun dato.</p>';
+  return `<ul class="hbars">${list.map(([k, n]) => `<li><span class="hb-l">${esc(label(k))}</span><span class="hb-b"><i style="width:${Math.max(3, n / top * 100)}%"></i></span><b>${n}</b></li>`).join('')}</ul>`;
+}
+function viewDashboard(days) {
+  if (![7, 30, 90].includes(days)) days = 30;
+  if (store && (DASH.days !== days || Date.now() - DASH.at > 120e3) && !DASH.loadingFor) { DASH.loadingFor = days; loadDash(days).finally(() => { DASH.loadingFor = 0; }); }
+  const head = `<a class="back" href="#/admin">‹ Admin</a><h1 class="page-title">📊 Dashboard</h1>
+    <p class="muted small">Visibile solo a te (${esc(S.user.email)}).</p>
+    <div class="seg dash-seg">${[7, 30, 90].map(n => `<a class="${n === days ? 'on' : ''}" href="#/admin/dashboard/${n}">${n} giorni</a>`).join('')}</div>`;
+  if (DASH.err) return head + `<div class="card"><p>⚠️ Non riesco a leggere i dati: ${esc(DASH.err)}</p><p class="muted small">Se dice "permessi insufficienti", vanno aggiornate le regole di Firebase.</p></div>`;
+  if (!DASH.rows || DASH.days !== days) return head + '<div class="loading"><span>📊</span>Carico i dati…</div>';
+  // --- visite
+  const rows = DASH.rows, byDay = Object.fromEntries(rows.map(r => [r.day, r]));
+  const series = []; for (let i = days - 1; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); const k = dayKey(d); series.push([d, byDay[k]?.v || 0]); }
+  const sum = (o, acc = {}) => { for (const [k, n] of Object.entries(o || {})) acc[k] = (acc[k] || 0) + (+n || 0); return acc; };
+  const P = {}, A = {}, Hh = {}, PL = {}, V = {};
+  let tv = 0, te = 0;
+  for (const r of rows) {
+    tv += +r.v || 0; te += +r.e || 0; sum(r.p, P); sum(r.a, A); sum(r.h, Hh); sum(r.plat, PL);
+    for (const [id, x] of Object.entries(r.d || {})) {
+      const v = V[id] ||= { n: 0, e: 0, last: 0, name: '', plat: '', days: 0 };
+      v.n += +x.n || 0; v.e += +x.e || 0; v.days++;
+      if ((x.last || 0) >= v.last) { v.last = x.last || 0; v.plat = x.plat || v.plat; }
+      if (x.name) v.name = x.name;
+    }
+  }
+  const pages = Object.values(P).reduce((a, b) => a + b, 0), acts = Object.values(A).reduce((a, b) => a + b, 0);
+  const vis = Object.values(V).sort((a, b) => b.n - a.n || b.last - a.last);
+  const maxD = Math.max(1, ...series.map(x => x[1])), maxH = Math.max(1, ...Object.values(Hh));
+  const kpi = (n, l, sub = '') => `<div class="kpi"><b>${n}</b><span>${l}</span>${sub ? `<small class="muted">${sub}</small>` : ''}</div>`;
+  const fd = d => `${d.getDate()}/${d.getMonth() + 1}`;
+  const visite = `<section class="card"><h3 class="sec">👀 Visite</h3>
+    <div class="kpis">${kpi(tv, 'visite', `${(tv / days).toFixed(1).replace('.', ',')} al giorno`)}${kpi(vis.length, 'visitatori', 'telefoni diversi')}${kpi(pages, 'pagine viste')}${kpi(acts, 'interazioni', 'tocchi su pulsanti')}</div>
+    <div class="dbars" role="img" aria-label="Visite al giorno">${series.map(([d, n]) => `<span title="${fd(d)}: ${n} visite" class="${d.getDay() === 4 ? 'thu' : ''}"><i style="height:${n / maxD * 100}%"></i></span>`).join('')}</div>
+    <div class="dbars-x muted small"><span>${fd(series[0][0])}</span><span>max ${maxD} al giorno · evidenziati i giovedì</span><span>oggi</span></div></section>`;
+  const interazioni = `<section class="card"><h3 class="sec">📄 Pagine più viste</h3>${hbars(Object.entries(P), k => PAGE_L[k] || k)}</section>
+    <section class="card"><h3 class="sec">👆 Interazioni</h3>${hbars(Object.entries(A), k => ACT_L[k] || k.replace(/^f_/, 'Modulo: '))}</section>
+    <section class="card"><h3 class="sec">🕘 A che ora entrano</h3><div class="hours">${Array.from({ length: 24 }, (_, h) => `<span title="ore ${h}: ${Hh[h] || 0}"><i style="height:${(Hh[h] || 0) / maxH * 100}%"></i></span>`).join('')}</div>
+      <div class="dbars-x muted small"><span>0</span><span>6</span><span>12</span><span>18</span><span>23</span></div></section>
+    <section class="card"><h3 class="sec">📱 Dispositivi</h3>${hbars(Object.entries(PL), k => k)}</section>`;
+  const visitatori = `<section class="card"><h3 class="sec">🧑‍🤝‍🧑 Visitatori</h3>${vis.length ? `<div class="tbl-wrap"><table class="tbl dash-tbl"><thead><tr><th>Chi</th><th>Visite</th><th>Giorni</th><th>Ultima</th></tr></thead><tbody>
+    ${vis.slice(0, 60).map(v => `<tr><td>${v.name ? esc(v.name) : '<span class="muted">Anonimo</span>'}<small class="muted d-plat">${esc(v.plat)}</small></td><td>${v.n}</td><td>${v.days}</td><td class="small">${v.last ? fmtWhen(v.last) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">Ancora nessun dato.</p>'}
+    <p class="muted small">Il nome compare se da quel telefono ci si è prenotati almeno una volta. Gli admin collegati non vengono contati.</p></section>`;
+  // --- accessi degli altri admin
+  const others = [...new Set((DASH.log || []).map(x => x.email))].filter(e => e !== S.owner);
+  const adminSec = (others.length ? others : ['francescotarsia1981@gmail.com']).map(em => {
+    const L = (DASH.log || []).filter(x => x.email === em), acc = L.filter(x => x.kind === 'accesso'), az = L.filter(x => x.kind === 'azione');
+    const giorni = new Set(L.map(x => dayKey(new Date(x.at)))).size;
+    const groups = {}; L.forEach(x => { (groups[dayKey(new Date(x.at))] ||= []).push(x); });
+    return `<section class="card"><h3 class="sec">🔐 Accessi admin di ${esc(adminName(em))}</h3>
+      <div class="kpis">${kpi(acc.length, 'accessi')}${kpi(az.length, 'modifiche')}${kpi(giorni, 'giorni attivi')}${kpi(L[0] ? fmtWhen(L[0].at).split(' · ')[0] : '—', 'ultima volta', L[0] ? fmtWhen(L[0].at).split(' · ')[1] : '')}</div>
+      ${L.length ? (() => {
+        const g = Object.entries(groups), one = ([, xs]) => `<h4>${fmtWhen(xs[0].at).split(' · ')[0]}</h4><ul>${xs.map(x =>
+          `<li class="${x.kind}"><span class="al-t">${fmtWhen(x.at).split(' · ')[1]}</span><span class="al-w">${x.kind === 'accesso' ? '🔓' : '✏️'} ${esc(x.what)}</span><small class="muted">${esc(x.plat || '')}</small></li>`).join('')}</ul>`;
+        return `<div class="alog">${g.slice(0, 5).map(one).join('')}${g.length > 5 ? `<details><summary>Mostra gli altri ${g.length - 5} giorni</summary>${g.slice(5).map(one).join('')}</details>` : ''}</div>`;
+      })()
+        : `<p class="muted small">Nessun accesso registrato in questo periodo.</p>`}
+      <p class="muted small">Un "accesso" è l'apertura dell'app da collegato come admin (al massimo uno ogni 30 minuti). Le "modifiche" sono i salvataggi: partite, giocatori, cassa, impostazioni, notifiche.</p></section>`;
+  }).join('');
+  return head + visite + adminSec + interazioni + visitatori + `<p class="muted small center">Dati raccolti dal 2 gennaio 2027 · aggiornati all'apertura · <a href="#" data-act="dashreload">Aggiorna ora</a></p>`;
+}
+
 // ------------------------------------------------------------ router/render
 function render() {
   pending = false;
@@ -902,13 +1056,15 @@ function render() {
     giocatori: viewGiocatori, giocatore: () => viewGiocatore(arg), statistiche: viewStatistiche, albo: viewAlbo, cassa: viewCassa, notifiche: viewNotifiche,
     admin: () => !arg ? viewAdmin() : adminOnly({
       giocatori: viewAdminGiocatori, punti: viewAdminPunti, impostazioni: viewAdminImpostazioni, notifiche: viewAdminNotifiche, cassa: viewAdminCassa,
-      partita: () => viewAdminPartita(arg2 || 'nuova')
+      partita: () => viewAdminPartita(arg2 || 'nuova'),
+      dashboard: () => (S.isOwner ? viewDashboard(+arg2 || 30) : viewAdmin())
     }[arg] || viewAdmin)
   }[page] || viewPartite;
   // ridisegnando la stessa pagina, mantiene la posizione: pagina e liste scorrevoli interne (es. smistamento Bianchi/Blu)
   const same = view.dataset.route === location.hash, y = window.scrollY, keep = [];
   if (same) view.querySelectorAll('.assign, [data-keep-scroll]').forEach((el, i) => keep.push([el.className, i, el.scrollTop]));
   view.innerHTML = html();
+  if (!same) tEvent('p', page === 'admin' ? 'admin' : page);
   view.dataset.route = location.hash;
   if (same) {
     const els = view.querySelectorAll('.assign, [data-keep-scroll]');
@@ -933,6 +1089,7 @@ const actions = {
   rank: t => { ui.rank = t.dataset.v; render(); },
   hidehint: () => { LS.set('bl_hint_x', 1); render(); },
   login: () => store.login(),
+  dashreload: (t, e) => { e.preventDefault(); DASH.at = 0; render(); },
   logout: async (t, e) => { e.preventDefault(); await store.logout(); location.hash = '#/partite'; },
   resetdemo: async () => { if (await confirmBox('Ripristina demo', 'Tutti i dati di prova torneranno allo stato iniziale.')) { store.resetDemo(); toast('Demo ripristinata'); } },
   async unbook(t) {
@@ -1242,11 +1399,13 @@ const forms = {
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t || !actions[t.dataset.act]) return;
   if (t.tagName === 'BUTTON' && t.type === 'submit') e.preventDefault();
+  tEvent('a', t.dataset.act);
   try { await actions[t.dataset.act](t, e); } catch (err) { console.error(err); toast(errMsg(err)); }
 });
 document.addEventListener('submit', async e => {
   const f = e.target.closest('[data-form]'); if (!f) return;
   e.preventDefault();
+  tEvent('a', 'f_' + f.dataset.form);
   const btn = f.querySelector('button:not([type=button])'); if (btn) btn.disabled = true;
   try { await forms[f.dataset.form](f); } catch (err) { console.error(err); toast(errMsg(err)); }
   finally { if (btn && btn.isConnected) btn.disabled = false; }
@@ -1288,10 +1447,12 @@ async function syncMatchLimits() {
 // ------------------------------------------------------------ boot
 render();
 createStore(st => {
+  const wasAdmin = S.isAdmin;
   S = { ...S, ...st, settings: mergeSettings(st.settings ?? S.settings) };
+  if (S.isAdmin && !wasAdmin && store) alogSession();
   scheduleRender();
   syncMatchLimits();
-}).then(s => { store = s; }).catch(e => {
+}).then(s => { store = wrapStore(s); alogSession(); tEvent('p', (location.hash.slice(2) || 'partite').split('/')[0]); }).catch(e => {
   console.error(e);
   view.innerHTML = empty(`Impossibile collegarsi al database.<br><small>${esc(e.message)}</small>`, '⚠️');
 });
